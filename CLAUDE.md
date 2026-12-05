@@ -1,11 +1,13 @@
 # 프로젝트 안내
 
+서비스 이름은 바이브온(VibeOn)이다.
+
 ## 폴더와 담당
 
 | 폴더 | 내용 | 담당 |
 | --- | --- | --- |
 | `frontend/` | Next.js 화면 | `wjdqhnam` (프론트) |
-| `backend/apps/projects`, `backend/apps/accounts`, `backend/core/auth.py` | 프로젝트 입력, PDF, 계정과 로그인 | `cloverky` (백엔드) |
+| `backend/apps/projects`, `backend/apps/accounts`, `backend/core/auth.py` | 프로젝트 입력, 계정과 로그인 | `cloverky` (백엔드) |
 | `backend/apps/analysis`, `interview`, `rag` | 저장소 분석, 면접, 검색 | `CodeY0ung` (AI) |
 | `infra/`, `.github/` | 배포, 자동 검사 | `6y666-sh` (인프라) |
 | `backend/core`, `backend/main.py`, `backend/apps/_template`, `backend/tests/architecture`, `docs/` | 공통 | 바꾸기 전에 팀에 알림 |
