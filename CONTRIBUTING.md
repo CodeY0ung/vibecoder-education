@@ -53,7 +53,7 @@ Node.js 22, Python 3.12, Git이 필요합니다. 명령은 Windows PowerShell �
 | `feat/ai` | AI | `CodeY0ung` |
 | `feat/infra` | 인프라 | `6y666-sh` |
 
-- 작업을 시작할 때 `main`의 최신 내용을 자기 브랜치에 합칩니다.
+- **작업을 시작하기 전에 항상** `main`의 최신 내용을 자기 브랜치에 합칩니다. Claude Code에도 `CLAUDE.md`의 규칙으로 적용됩니다.
 
       git switch feat/ai
       git fetch origin

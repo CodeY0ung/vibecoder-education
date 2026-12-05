@@ -36,6 +36,7 @@ GitHub 저장소(공개·비공개)나 zip을 읽어, **언어에 관계없이**
 
 ## 지킬 것
 
+- [LLM 사용 방침](README.md#llm-사용-방침)을 따릅니다. 처음에는 API를 쓰고, 일반 코드로 되는 일에는 LLM을 쓰지 않습니다.
 - LLM 호출은 `app/ports/output.py`의 추상 클래스 뒤에 두고 `adapter/outbound`에서 구현합니다. 제공사와 모델을 바꿀 수 있어야 합니다.
 - 키는 `core/config.py`의 `llm_api_key`, 모델은 `llm_model`로 읽습니다. 값은 `backend/.env`에만 둡니다.
 - 자동 테스트는 LLM과 네트워크 없이 통과해야 합니다.
