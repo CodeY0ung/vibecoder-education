@@ -7,7 +7,8 @@
 - 기본 주소: 프론트의 `NEXT_PUBLIC_API_BASE` (로컬 `http://localhost:8000`)
 - JSON 필드 이름은 **camelCase**입니다. 백엔드 스키마는 `core/schema.py`의 `ApiModel`을 상속합니다(파이썬 코드에서는 snake_case).
 - 오류 응답은 `{ "detail": "사용자에게 보여 줄 한국어 문장" }`입니다. 필수 필드 누락처럼 FastAPI가 만드는 422는 `detail`이 배열입니다.
-- 1차에는 로그인이 없습니다.
+- 로그인은 세션 쿠키로 합니다. 프론트는 모든 요청에 `credentials: "include"`를 넣습니다.
+- 공개 저장소와 zip 분석, PDF 불러오기는 로그인 없이 됩니다. 비공개 저장소는 GitHub 저장소 권한이 있는 로그인이 필요합니다.
 
 ## 목록
 
@@ -15,33 +16,76 @@
 | --- | --- | --- | --- | --- |
 | `GET /health` | 공통 | - | 1차 | 구현됨 |
 | `POST /api/projects` | 백엔드 | `projects` | 1차 | 형식 검증만 구현 |
+| `POST /api/projects/export` | 백엔드 | `projects` | 1차 | 예정 |
+| `POST /api/projects/import` | 백엔드 | `projects` | 1차 | 예정 |
+| `/api/auth/...`, `/api/me` | 백엔드 | `accounts` | 1차 | 예정 |
 | `POST /api/analyses` | AI | `analysis` | 1차 | 예정 |
+| `POST /api/analyses/upload` | AI | `analysis` | 1차 | 예정 |
 | `GET /api/analyses/{id}` | AI | `analysis` | 1차 | 예정 |
-| `POST /api/ask` | AI | `rag` | 1차 여유 시 | 예정 |
+| `POST /api/ask` | AI | `rag` | 1차 | 예정 |
 | `POST /api/interview/evaluate` | AI | `interview` | 2차 | 초안 |
-| 계정·운영 | 백엔드 | `accounts` | 2차 | 초안 |
+| `POST /api/bug-reports` | 백엔드 | `accounts` | 2차 | 초안 |
 
 ## 흐름
 
-    프론트 → POST /api/projects      주소 형식과 저장소 존재 확인
-    프론트 → POST /api/analyses      분석 시작, id 받음
-    프론트 → GET  /api/analyses/{id} 2초마다 조회, done이면 결과를 브라우저에 저장
+    GitHub 주소: POST /api/projects → POST /api/analyses → GET /api/analyses/{id} 반복
+    zip:         POST /api/analyses/upload → GET /api/analyses/{id} 반복
+    PDF 보관:    POST /api/projects/export (PDF 받기)
+    PDF 복원:    POST /api/projects/import (분석 결과 받기, 재분석 없음)
 
-## POST /api/projects (FR-01, FR-02)
+분석이 `done`이면 프론트가 결과를 브라우저에 저장합니다.
+
+## 로그인 (FR-25~27, FR-22)
+
+`{provider}`는 `github`, `google`, `kakao`입니다.
+
+| 메서드와 경로 | 내용 |
+| --- | --- |
+| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 로그인한 상태에서 `github`을 부르면 지금 계정에 GitHub을 연결 |
+| `GET /api/auth/{provider}/callback` | 처음이면 가입(FR-26), 세션 쿠키를 심고 `FRONTEND_BASE_URL`로 이동. 실패하면 `?loginError=1`을 붙임 |
+| `POST /api/auth/logout` | 204 |
+| `GET /api/me` | 200 `Me`, 로그인하지 않았으면 401 |
+| `DELETE /api/me` | 탈퇴, 계정 정보 삭제, 204 (FR-27) |
+
+```ts
+type Me = {
+  id: string;
+  name: string;
+  provider: "github" | "google" | "kakao";
+  /** 비공개 저장소를 읽을 수 있는 GitHub 연결이 있는지 */
+  githubRepoAccess: boolean;
+};
+```
+
+백엔드와 AI의 접점은 `backend/core/auth.py` 하나입니다.
+
+```python
+@dataclass(frozen=True)
+class CurrentUser:
+    id: str
+    github_token: str | None   # 비공개 저장소를 읽을 때만 사용
+
+def get_current_user() -> CurrentUser | None   # FastAPI 의존성, 로그인 전이면 None
+```
+
+지금은 항상 `None`을 돌려줍니다. 백엔드 담당이 세션 쿠키를 읽도록 구현하며, 이름과 형식은 유지합니다. 토큰은 응답, 로그, 분석 결과, PDF에 넣지 않습니다.
+
+## POST /api/projects (FR-01, FR-02, FR-22)
 
 요청 `{ "sourceUrl": "https://github.com/owner/repo" }`
 
-성공 201 `{ "id": "문자열", "sourceUrl": "https://github.com/owner/repo" }`
+성공 201 `{ "id": "문자열", "sourceUrl": "https://github.com/owner/repo", "private": false }` (`private`는 예정)
 
 | 상태 | 경우 |
 | --- | --- |
 | 422 | GitHub 저장소 주소 형식이 아님 |
-| 404 | 저장소가 없거나 접근할 수 없음 (예정) |
-| 502 | GitHub 확인에 실패 (예정) |
+| 401 | 저장소를 찾을 수 없고 로그인하지 않음 (비공개라면 로그인 필요) |
+| 404 | 로그인했지만 저장소가 없거나 권한이 없음 |
+| 502 | GitHub 확인에 실패 |
 
 `sourceUrl`은 `https://`로 시작해야 합니다. 화면에서 `github.com/...`만 입력하면 프론트가 `https://`를 붙입니다.
 
-## POST /api/analyses (FR-03, FR-08)
+## POST /api/analyses (FR-03, FR-08, FR-22)
 
 요청 `{ "sourceUrl": "https://github.com/owner/repo" }`
 
@@ -50,13 +94,23 @@
 | 상태 | 경우 |
 | --- | --- |
 | 422 | 주소 형식 오류 |
-| 404 | 저장소가 없거나 비공개 |
+| 401 / 404 | `POST /api/projects`와 같음 |
 | 413 | 저장소가 크기 한도를 넘음 |
+| 429 | 요청 한도 초과 |
+
+## POST /api/analyses/upload (FR-01)
+
+`multipart/form-data`, 필드 이름 `file`(zip). 성공 202 `AnalysisJob`
+
+| 상태 | 경우 |
+| --- | --- |
+| 422 | zip이 아니거나, 깨졌거나, 분석할 파일이 없음 |
+| 413 | 크기 또는 파일 수 한도 초과 |
 | 429 | 요청 한도 초과 |
 
 ## GET /api/analyses/{id}
 
-성공 200 `AnalysisJob`. 404는 서버가 모르는 id입니다(재시작 등). 프론트는 분석을 다시 요청하도록 안내합니다.
+성공 200 `AnalysisJob`. 404는 서버가 모르는 id입니다(재시작 등). 프론트는 분석을 다시 요청하도록 안내합니다. 비공개 저장소의 작업은 요청한 본인에게만 보여 주고, 다른 사람에게는 404를 돌려줍니다(NFR-06).
 
 ```ts
 type AnalysisJob = {
@@ -71,7 +125,14 @@ type AnalysisJob = {
 };
 
 type Analysis = {
-  sourceUrl: string;
+  id: string;
+  createdAt: string;                   // ISO 8601
+  source: {
+    type: "github" | "zip";
+    name: string;                      // 저장소 이름 또는 zip 파일 이름
+    url: string | null;                // zip이면 null
+    private: boolean;                  // zip은 true
+  };
   map: MapNode;
   interview: InterviewItem[];
 };
@@ -171,15 +232,35 @@ type EvaluateResponse = {
 };
 ```
 
-## 계정·운영 (FR-22, FR-25~29, 2차 초안)
+## PDF 내보내기와 불러오기 (FR-29)
 
-단계가 정해지면 백엔드 담당이 상세화합니다.
+```ts
+type ProjectArchive = {
+  version: 1;
+  analysis: Analysis;
+  known: string[];                     // 준비됨으로 표시한 질문 id
+};
+```
 
-| 메서드와 경로 | 내용 |
+### POST /api/projects/export
+
+요청 `ProjectArchive`, 성공 200 `application/pdf`.
+
+- 본문: 1분 소개, 영역과 기능의 설명, 선택·대안·한계, 질문 15개와 두 답변, 준비 상태. 한글 글꼴을 PDF에 포함합니다.
+- 첨부 파일 `project.json`: `ProjectArchive` 전체(UTF-8). 화면 복원은 이 첨부만 사용합니다.
+- 서버는 요청 내용과 PDF를 저장하지 않습니다.
+
+### POST /api/projects/import
+
+`multipart/form-data`, 필드 이름 `file`(pdf). 성공 200 `ProjectArchive`.
+
+| 상태 | 경우 |
 | --- | --- |
-| `GET /api/auth/{provider}/login`, `GET /api/auth/{provider}/callback` | 소셜 로그인, 첫 로그인 시 가입 (FR-25, FR-26) |
-| `POST /api/auth/logout` | 로그아웃 |
-| `GET /api/me`, `DELETE /api/me` | 내 정보, 탈퇴 (FR-27) |
-| `POST /api/bug-reports` | 버그 제보 (FR-28) |
+| 422 | PDF가 아니거나, `project.json`이 없거나, 형식이 맞지 않거나, 모르는 `version` |
+| 413 | 20MB 초과 |
 
-내보내기(FR-29)는 파일 형식이 정해지지 않았습니다. 데이터가 브라우저에 있으므로 프론트에서 만드는 것을 우선 검토합니다.
+올라온 PDF는 믿을 수 없는 입력입니다. 크기를 먼저 확인하고, `project.json`은 스키마로 검사하며, 아무것도 실행하지 않습니다.
+
+## 버그 제보 (FR-28, 2차 초안)
+
+`POST /api/bug-reports`. 단계가 오면 백엔드 담당이 상세화합니다.
