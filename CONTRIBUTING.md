@@ -15,13 +15,13 @@ http://localhost:3000 을 엽니다.
 
 ## 브랜치
 
-| 브랜치 | 용도 |
-| --- | --- |
-| `main` | 배포 기준. 직접 푸시하지 않고 PR로만 합칩니다. |
-| `feat/frontend` | 프론트엔드 담당 |
-| `feat/backend` | 백엔드 담당 |
-| `feat/ai` | AI 담당 |
-| `feat/infra` | 인프라 담당 |
+| 브랜치 | 용도 | 담당자 |
+| --- | --- | --- |
+| `main` | 배포 기준. 직접 푸시하지 않고 PR로만 합칩니다. | 전원 |
+| `feat/frontend` | 프론트엔드 | `wjdqhnam` |
+| `feat/backend` | 백엔드 | `cloverky` |
+| `feat/ai` | AI | `CodeY0ung` |
+| `feat/infra` | 인프라 | `6y666-sh` |
 
 - 작업을 시작할 때 `main`의 최신 내용을 자기 브랜치에 합칩니다.
 
