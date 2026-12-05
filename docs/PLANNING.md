@@ -58,10 +58,10 @@ flowchart LR
 
 | 위치 | 내용 |
 | --- | --- |
-| `lib/data.ts` | 예시 프로젝트의 지도, 코드, 질문 |
-| `lib/answers.ts` | 말로 물어보기의 준비된 답변 |
-| `lib/interview.ts` | 면접관 모드의 핵심 단어 판정 |
-| `components/` | 화면 구성, 음성 도우미, 면접, 튜토리얼 |
+| `frontend/lib/data.ts` | 예시 프로젝트의 지도, 코드, 질문 |
+| `frontend/lib/answers.ts` | 말로 물어보기의 준비된 답변 |
+| `frontend/lib/interview.ts` | 면접관 모드의 핵심 단어 판정 |
+| `frontend/components/` | 화면 구성, 음성 도우미, 면접, 튜토리얼 |
 
 - 저장소 분석, LLM, RAG는 연결되어 있지 않습니다.
 - 말로 물어보기는 질문 속 단어로 준비된 답변을 고릅니다.
