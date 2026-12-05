@@ -1,0 +1,11 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/frontend/**)",
+      "Edit(/backend/apps/projects/**)",
+      "Edit(/backend/apps/accounts/**)",
+      "Edit(/infra/**)",
+      "Edit(/.github/**)"
+    ]
+  }
+}

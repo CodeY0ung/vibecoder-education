@@ -1,0 +1,17 @@
+"""환경 설정. 환경 변수는 이 파일에서만 읽는다."""
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[1] / ".env", extra="ignore")
+
+    app_name: str = "vibecoder-education"
+    frontend_base_url: str = "http://localhost:3000"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/frontend/**)",
+      "Edit(/backend/apps/projects/**)",
+      "Edit(/backend/apps/accounts/**)",
+      "Edit(/backend/apps/analysis/**)",
+      "Edit(/backend/apps/interview/**)",
+      "Edit(/backend/apps/rag/**)"
+    ]
+  }
+}

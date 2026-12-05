@@ -1,0 +1,19 @@
+# 프로젝트 안내
+
+## 폴더와 담당
+
+| 폴더 | 내용 | 담당 |
+| --- | --- | --- |
+| `frontend/` | Next.js 화면 | `wjdqhnam` (프론트) |
+| `backend/apps/projects`, `backend/apps/accounts` | 프로젝트 입력, 계정 | `cloverky` (백엔드) |
+| `backend/apps/analysis`, `interview`, `rag` | 저장소 분석, 면접, 검색 | `CodeY0ung` (AI) |
+| `infra/`, `.github/` | 배포, 자동 검사 | `6y666-sh` (인프라) |
+| `backend/core`, `backend/main.py`, `backend/apps/_template`, `backend/tests/architecture`, `docs/` | 공통 | 바꾸기 전에 팀에 알림 |
+
+## 작업 규칙
+
+- 다른 담당의 폴더는 읽을 수 있지만 수정하지 않는다. 필요하면 담당자에게 요청한다.
+- 요청받은 부분만 고친다. 요청에 없는 기능과 추상화를 만들지 않는다.
+- 검사를 통과시키려고 검사를 약화하거나 건너뛰지 않는다.
+- 비밀값은 커밋하지 않는다. 저장소는 공개 상태다.
+- 폴더별 규칙은 `frontend/CLAUDE.md`, `backend/CLAUDE.md`, `infra/CLAUDE.md`에 있다.
