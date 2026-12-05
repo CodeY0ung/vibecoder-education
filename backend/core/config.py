@@ -13,6 +13,14 @@ class Settings(BaseSettings):
     llm_api_key: str = ""
     llm_model: str = ""
     github_token: str = ""
+    database_url: str = ""
+    session_secret: str = ""
+    github_client_id: str = ""
+    github_client_secret: str = ""
+    google_client_id: str = ""
+    google_client_secret: str = ""
+    kakao_client_id: str = ""
+    kakao_client_secret: str = ""
 
 
 @lru_cache(maxsize=1)
