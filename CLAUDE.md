@@ -18,6 +18,12 @@
 - 비밀값은 커밋하지 않는다. 저장소는 공개 상태다.
 - 폴더별 규칙은 `frontend/CLAUDE.md`, `backend/CLAUDE.md`, `infra/CLAUDE.md`에 있다.
 
+## 작업을 시작할 때
+
+- 파일을 고치기 전에 `git fetch origin`과 `git merge origin/main`으로 `main`의 최신 내용을 가져온다.
+- `main` 브랜치에 있으면 고치지 말고 담당 브랜치(`feat/frontend`, `feat/backend`, `feat/ai`, `feat/infra`)로 옮긴다.
+- 커밋하지 않은 변경이 있어 merge할 수 없거나 충돌이 나면, 변경을 버리거나 임의로 해결하지 말고 사용자에게 알린다.
+
 ## 명세
 
 - 작업 전에 `docs/specs/README.md`, `docs/specs/api.md`, 자기 담당 명세(`frontend.md`, `backend.md`, `ai.md`, `infra.md`)를 읽는다.
