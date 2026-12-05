@@ -1,10 +1,10 @@
-from pydantic import BaseModel
+from core.schema import ApiModel
 
 
-class RegisterProjectRequest(BaseModel):
+class RegisterProjectRequest(ApiModel):
     source_url: str
 
 
-class ProjectResponse(BaseModel):
+class ProjectResponse(ApiModel):
     id: str
     source_url: str

@@ -10,11 +10,11 @@ def test_health():
 
 
 def test_register_project():
-    response = client.post("/api/projects", json={"source_url": "https://github.com/owner/repo"})
+    response = client.post("/api/projects", json={"sourceUrl": "https://github.com/owner/repo"})
     assert response.status_code == 201
-    assert response.json()["source_url"] == "https://github.com/owner/repo"
+    assert response.json()["sourceUrl"] == "https://github.com/owner/repo"
 
 
 def test_reject_non_github_url():
-    response = client.post("/api/projects", json={"source_url": "https://example.com/owner/repo"})
+    response = client.post("/api/projects", json={"sourceUrl": "https://example.com/owner/repo"})
     assert response.status_code == 422

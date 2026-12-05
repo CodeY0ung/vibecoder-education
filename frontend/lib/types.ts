@@ -1,3 +1,6 @@
+/** 설명의 근거가 되는 저장소의 파일과 줄 */
+export type Evidence = { path: string; startLine: number; endLine: number };
+
 export type Question = {
   id: string;
   q: string;
@@ -6,6 +9,9 @@ export type Question = {
   /** 현업자가 납득하는 답변 */
   strong: string;
   followUp?: string;
+  evidence?: Evidence[];
+  /** 근거 없이 추정한 내용 */
+  inferred?: boolean;
 };
 
 export type CodeNote = {
@@ -38,4 +44,6 @@ export type MapNode = {
   edges?: Edge[];
   code?: CodeBlock;
   questions: Question[];
+  evidence?: Evidence[];
+  inferred?: boolean;
 };

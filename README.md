@@ -1,4 +1,4 @@
-# 설명할 수 있게 (프론트 MVP)
+# 설명할 수 있게
 
 내 프로젝트를 큰 구조부터 코드까지 내려가며 면접에서 설명할 수 있게 연습하는 화면입니다.
 
@@ -8,7 +8,7 @@
 - `backend/`: FastAPI (클린 아키텍처)
 - `infra/`: 배포 설정
 
-실행 방법은 [CONTRIBUTING.md](CONTRIBUTING.md)를 봅니다.
+실행 방법은 [CONTRIBUTING.md](CONTRIBUTING.md), 기능·API 명세는 [docs/specs](docs/specs/README.md)를 봅니다.
 
 ## 음성 질문 (시연판)
 
