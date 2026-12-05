@@ -8,7 +8,7 @@
 - JSON 필드 이름은 **camelCase**입니다. 백엔드 스키마는 `core/schema.py`의 `ApiModel`을 상속합니다(파이썬 코드에서는 snake_case).
 - 오류 응답은 `{ "detail": "사용자에게 보여 줄 한국어 문장" }`입니다. 필수 필드 누락처럼 FastAPI가 만드는 422는 `detail`이 배열입니다.
 - 로그인은 세션 쿠키로 합니다. 프론트는 모든 요청에 `credentials: "include"`를 넣습니다.
-- 공개 저장소와 zip 분석, PDF 불러오기는 로그인 없이 됩니다. 비공개 저장소는 GitHub 저장소 권한이 있는 로그인이 필요합니다.
+- 공개 저장소와 zip 분석은 로그인 없이 됩니다. 비공개 저장소는 GitHub 저장소 권한이 있는 로그인이 필요합니다.
 
 ## 목록
 
@@ -16,8 +16,6 @@
 | --- | --- | --- | --- | --- |
 | `GET /health` | 공통 | - | 1차 | 구현됨 |
 | `POST /api/projects` | 백엔드 | `projects` | 1차 | 형식 검증만 구현 |
-| `POST /api/projects/export` | 백엔드 | `projects` | 1차 | 예정 |
-| `POST /api/projects/import` | 백엔드 | `projects` | 1차 | 예정 |
 | `/api/auth/...`, `/api/me` | 백엔드 | `accounts` | 1차 | 예정 |
 | `POST /api/analyses` | AI | `analysis` | 1차 | 예정 |
 | `POST /api/analyses/upload` | AI | `analysis` | 1차 | 예정 |
@@ -30,8 +28,7 @@
 
     GitHub 주소: POST /api/projects → POST /api/analyses → GET /api/analyses/{id} 반복
     zip:         POST /api/analyses/upload → GET /api/analyses/{id} 반복
-    PDF 보관:    POST /api/projects/export (PDF 받기)
-    PDF 복원:    POST /api/projects/import (분석 결과 받기, 재분석 없음)
+    PDF 보관과 복원: 서버를 부르지 않고 브라우저에서 처리
 
 분석이 `done`이면 프론트가 결과를 브라우저에 저장합니다.
 
@@ -96,7 +93,7 @@ def get_current_user() -> CurrentUser | None   # FastAPI 의존성, 로그인 �
 | 422 | 주소 형식 오류 |
 | 401 / 404 | `POST /api/projects`와 같음 |
 | 413 | 저장소가 크기 한도를 넘음 |
-| 429 | 요청 한도 초과 |
+| 429 | 요청 한도 초과 또는 대기열이 가득 참 |
 
 ## POST /api/analyses/upload (FR-01)
 
@@ -105,17 +102,40 @@ def get_current_user() -> CurrentUser | None   # FastAPI 의존성, 로그인 �
 | 상태 | 경우 |
 | --- | --- |
 | 422 | zip이 아니거나, 깨졌거나, 분석할 파일이 없음 |
-| 413 | 크기 또는 파일 수 한도 초과 |
-| 429 | 요청 한도 초과 |
+| 413 | 크기, 파일 수 또는 압축률 한도 초과 |
+| 429 | 요청 한도 초과 또는 대기열이 가득 참 |
+
+## 제한값
+
+시작값이며 샘플 저장소로 확인해 조정합니다. 파일 관련 값은 `node_modules`, `.git`, `dist`, `build`를 제외한 뒤의 기준입니다.
+
+| 항목 | 값 |
+| --- | --- |
+| zip 업로드 크기 | 30MB |
+| 압축을 푼 총 크기 | 100MB |
+| 압축률 | 100배를 넘으면 거절 |
+| 전체 파일 수 | 3,000개 |
+| 분석 대상 소스 파일 수 | 500개 |
+| 파일 하나 | 1MB를 넘으면 분석에서 제외 |
+| GitHub 저장소 크기 | 약 50MB (내려받기 전에 API로 확인) |
+| 분석 시간 | 5분 |
+| 동시 분석 | 3개 |
+| 대기열 | 10개 |
+
+한도를 넘으면 `detail`에 이유와 해결 방법을 함께 적습니다. 예: "node_modules를 빼고 다시 압축해 주세요".
 
 ## GET /api/analyses/{id}
 
 성공 200 `AnalysisJob`. 404는 서버가 모르는 id입니다(재시작 등). 프론트는 분석을 다시 요청하도록 안내합니다. 비공개 저장소의 작업은 요청한 본인에게만 보여 주고, 다른 사람에게는 404를 돌려줍니다(NFR-06).
 
+서버는 내려받은 코드와 작업 폴더를 분석이 끝나는 즉시 삭제합니다. 결과는 프론트가 받아 갈 수 있도록 메모리에만 최대 10분 두었다가 버립니다.
+
 ```ts
 type AnalysisJob = {
   id: string;
   status: "queued" | "running" | "done" | "failed";
+  /** queued일 때 대기 순번(1부터), 그 밖에는 null */
+  queuePosition: number | null;
   /** 0 파일 구조 읽는 중, 1 큰 영역으로 나누는 중, 2 영역 사이의 연결 찾는 중, 3 면접 질문 만드는 중 */
   step: 0 | 1 | 2 | 3;
   /** failed일 때만 */
@@ -232,7 +252,9 @@ type EvaluateResponse = {
 };
 ```
 
-## PDF 내보내기와 불러오기 (FR-29)
+## PDF 내보내기와 불러오기 (FR-29): 브라우저에서 처리
+
+서버 API가 없습니다. PDF에 담는 형식은 다음과 같고, `Analysis`를 바꾸면 이 형식에 영향이 있습니다.
 
 ```ts
 type ProjectArchive = {
@@ -242,24 +264,9 @@ type ProjectArchive = {
 };
 ```
 
-### POST /api/projects/export
-
-요청 `ProjectArchive`, 성공 200 `application/pdf`.
-
 - 본문: 1분 소개, 영역과 기능의 설명, 선택·대안·한계, 질문 15개와 두 답변, 준비 상태. 한글 글꼴을 PDF에 포함합니다.
 - 첨부 파일 `project.json`: `ProjectArchive` 전체(UTF-8). 화면 복원은 이 첨부만 사용합니다.
-- 서버는 요청 내용과 PDF를 저장하지 않습니다.
-
-### POST /api/projects/import
-
-`multipart/form-data`, 필드 이름 `file`(pdf). 성공 200 `ProjectArchive`.
-
-| 상태 | 경우 |
-| --- | --- |
-| 422 | PDF가 아니거나, `project.json`이 없거나, 형식이 맞지 않거나, 모르는 `version` |
-| 413 | 20MB 초과 |
-
-올라온 PDF는 믿을 수 없는 입력입니다. 크기를 먼저 확인하고, `project.json`은 스키마로 검사하며, 아무것도 실행하지 않습니다.
+- 불러올 때: 20MB를 넘는 파일은 거절합니다. PDF는 믿을 수 없는 입력이므로 `project.json`의 형식과 지도 조건을 검사하고, 내용은 글자로만 화면에 보여 줍니다. 모르는 `version`은 안내하고 열지 않습니다.
 
 ## 버그 제보 (FR-28, 2차 초안)
 
