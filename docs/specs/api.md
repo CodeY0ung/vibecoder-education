@@ -21,7 +21,7 @@
 | `POST /api/analyses/upload` | AI | `analysis` | 1차 | 예정 |
 | `GET /api/analyses/{id}` | AI | `analysis` | 1차 | 예정 |
 | `POST /api/ask` | AI | `rag` | 1차 | 예정 |
-| `POST /api/interview/evaluate` | AI | `interview` | 2차 | 초안 |
+| `POST /api/interview/evaluate` | AI | `interview` | 1차 | 예정 |
 | `POST /api/bug-reports` | 백엔드 | `accounts` | 2차 | 초안 |
 
 ## 흐름
@@ -211,7 +211,7 @@ type InterviewItem = {
 };
 ```
 
-항목은 6개, 항목마다 `points`는 2~3개입니다. 1차 판정은 프론트가 합니다(답변에서 공백을 없애고 소문자로 바꾼 뒤 `keywords` 포함 여부).
+항목은 6개, 항목마다 `points`는 2~3개입니다. 실제 분석 결과의 판정은 [`POST /api/interview/evaluate`](#post-apiinterviewevaluate-fr-19)가 합니다. `keywords`는 예시 프로젝트와, 판정 요청이 실패했을 때 프론트가 쓰는 대체 판정용입니다(답변에서 공백을 없애고 소문자로 바꾼 뒤 포함 여부).
 
 ## POST /api/ask (FR-14, FR-16, NFR-05)
 
@@ -224,19 +224,23 @@ type AskRequest = {
   note: { from: number; to: number; title: string; body: string } | null;  // 선택한 줄 해설
   sources: { path: string; startLine: number; source: string }[];
   allowGuess: boolean;                 // 처음에는 false
+  candidates: { questionId: string; q: string }[];  // 지도에 준비된 질문. 없으면 []
 };
 
 type AskResponse = {
-  status: "answered" | "guess" | "noEvidence";
-  answer: Answer | null;               // noEvidence면 null
+  status: "matched" | "answered" | "guess" | "noEvidence";
+  answer: Answer | null;               // matched와 noEvidence면 null
+  matchedQuestionId: string | null;    // matched일 때만
 };
 ```
 
 `Answer`는 [`frontend/lib/answers.ts`](../../frontend/lib/answers.ts)의 형식이며, 각 `step`에 `evidence?: Evidence[]`를 더합니다.
 
+`matched`는 `candidates` 중 뜻이 같은 질문을 찾은 경우로, 화면은 그 질문의 준비된 답변을 보여 줍니다. 서버가 임베딩을 쓰지 않으면 `matched`는 나오지 않습니다([ai.md](ai.md)의 A8).
+
 근거를 못 찾으면 `noEvidence`를 돌려줍니다. 화면은 "답할 수 없다"고 알리고, 사용자가 원하면 `allowGuess: true`로 다시 보내 `guess`를 받아 "추정"으로 표시합니다.
 
-## POST /api/interview/evaluate (FR-19, 2차 초안)
+## POST /api/interview/evaluate (FR-19)
 
 ```ts
 type EvaluateRequest = {
@@ -247,10 +251,21 @@ type EvaluateRequest = {
 };
 
 type EvaluateResponse = {
-  results: { hit: boolean; reason: string; evidence: Evidence[] }[];  // points와 같은 순서
+  results: {                           // points와 같은 순서
+    verdict: "used" | "mentioned" | "notUsed";
+    hit: boolean;                      // verdict가 used일 때만 true
+    quote: string | null;              // 판정의 근거가 된 답변 속 문장. 답변에 없으면 null
+    reason: string;
+    evidence: Evidence[];
+  }[];
   followUp: string | null;
 };
 ```
+
+- `used`는 그 핵심을 실제로 했거나 설명함, `mentioned`는 단어만 언급함, `notUsed`는 안 했다고 말했거나 다루지 않음입니다.
+- `quote`는 서버 코드가 답변에 실제로 있는지 확인합니다. 확인되지 않으면 `hit`는 false입니다.
+- 서버는 답변을 저장하거나 로그에 남기지 않습니다.
+- 요청 한도를 넘으면 429, LLM 호출에 실패하면 502입니다. 프론트는 오류이거나 15초 안에 응답이 없으면 `keywords` 판정으로 이어 갑니다.
 
 ## PDF 내보내기와 불러오기 (FR-29): 브라우저에서 처리
 
