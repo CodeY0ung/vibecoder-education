@@ -1,7 +1,11 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from apps.accounts.adapter.inbound.api import router as accounts_router
+from apps.analysis.adapter.inbound.api import router as analysis_router
+from apps.interview.adapter.inbound.api import router as interview_router
 from apps.projects.adapter.inbound.api import router as projects_router
+from apps.rag.adapter.inbound.api import router as rag_router
 from core.config import get_settings
 
 settings = get_settings()
@@ -12,7 +16,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(projects_router)
+for router in (projects_router, accounts_router, analysis_router, interview_router, rag_router):
+    app.include_router(router)
 
 
 @app.get("/health")

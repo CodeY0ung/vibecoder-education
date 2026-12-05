@@ -22,13 +22,25 @@ Node.js 22, Python 3.12, Git이 필요합니다. 명령은 Windows PowerShell �
     .venv\Scripts\python -m pip install -r requirements-dev.txt
     .venv\Scripts\python -m uvicorn main:app --reload
 
-## 담당 폴더와 Claude Code 설정
+## 담당 설정과 명세 (처음 한 번)
 
-담당 폴더는 [CLAUDE.md](CLAUDE.md)에 있습니다. 다른 담당의 폴더를 Claude Code가 수정하지 못하게 하려면 저장소 폴더에서 자기 역할의 설정을 한 번 복사하고, Claude Code를 저장소 폴더에서 실행합니다. 역할은 `frontend`, `backend`, `ai`, `infra`입니다.
+담당 폴더는 [CLAUDE.md](CLAUDE.md), 할 일은 [docs/specs](docs/specs/README.md)에 있습니다. 저장소 폴더에서 자기 브랜치로 옮긴 뒤 자기 역할의 파일 두 개를 복사합니다. 아래는 프론트 예시이며, `frontend`를 `backend`, `ai`, `infra` 중 자기 역할로 바꿉니다.
 
+    git switch feat/frontend
     mkdir .claude -Force
-    copy docs\claude-settings\ai.json .claude\settings.local.json
+    copy docs\claude-settings\frontend.json .claude\settings.local.json
+    copy docs\claude-settings\frontend.local.md CLAUDE.local.md
 
+- `settings.local.json`: 다른 담당의 폴더를 Claude Code가 수정하지 못하게 합니다.
+- `CLAUDE.local.md`: Claude Code가 시작할 때 공통 명세, API 명세, 내 명세를 자동으로 읽습니다.
+
+그다음 저장소 폴더에서 `claude`를 실행합니다. `/memory`에서 `CLAUDE.local.md`가 읽혔는지 확인할 수 있습니다. 첫 요청 예시입니다.
+
+    내 명세의 첫 번째 미완료 작업을 확인해 줘. 코드를 고치기 전에 계획과 바꿀 파일, 완료 확인 방법을 먼저 보여 줘.
+
+작업 하나가 끝날 때마다 확인 명령을 실행하고 커밋한 뒤 PR을 올립니다. 다음 작업은 `/clear`로 대화를 비우고 시작합니다.
+
+다른 AI 도구를 쓰면 `docs/specs`의 공통, API, 내 명세 세 파일을 직접 넣어 줍니다.
 이 설정은 Claude Code의 편집 도구에 적용되는 실수 방지 장치이며, 터미널 명령이나 직접 편집까지 막지는 않습니다.
 
 ## 브랜치
@@ -67,5 +79,5 @@ Node.js 22, Python 3.12, Git이 필요합니다. 명령은 Windows PowerShell �
 
 - 저장소는 공개 상태입니다. API 키, 토큰, 개인정보를 커밋하지 않습니다.
 - 비밀값은 `.env.local`에 둡니다(`.gitignore`로 제외됩니다). 키를 실수로 올렸다면 파일을 지우는 것으로 끝내지 말고 키를 폐기하고 새로 발급합니다.
-- 분석 결과를 주고받는 형식은 `frontend/lib/types.ts`의 `MapNode`를 기준으로 하고, 바꿀 때는 관련 담당자에게 먼저 알립니다.
+- 주고받는 형식은 [docs/specs/api.md](docs/specs/api.md)를 기준으로 하고, 바꿀 때는 관련 담당자에게 먼저 알립니다.
 - LLM이 만든 설명과 평가에는 근거 파일과 줄 번호를 붙입니다(NFR-05).

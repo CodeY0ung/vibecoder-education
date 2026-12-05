@@ -10,6 +10,9 @@ class Settings(BaseSettings):
 
     app_name: str = "vibecoder-education"
     frontend_base_url: str = "http://localhost:3000"
+    llm_api_key: str = ""
+    llm_model: str = ""
+    github_token: str = ""
 
 
 @lru_cache(maxsize=1)

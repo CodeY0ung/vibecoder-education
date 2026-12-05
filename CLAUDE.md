@@ -17,3 +17,10 @@
 - 검사를 통과시키려고 검사를 약화하거나 건너뛰지 않는다.
 - 비밀값은 커밋하지 않는다. 저장소는 공개 상태다.
 - 폴더별 규칙은 `frontend/CLAUDE.md`, `backend/CLAUDE.md`, `infra/CLAUDE.md`에 있다.
+
+## 명세
+
+- 작업 전에 `docs/specs/README.md`, `docs/specs/api.md`, 자기 담당 명세(`frontend.md`, `backend.md`, `ai.md`, `infra.md`)를 읽는다.
+- 프론트와 백엔드가 주고받는 형식은 `docs/specs/api.md`가 기준이다. 임의로 바꾸지 않고, 바꿔야 하면 사용자에게 이유를 알린다.
+- 명세에 없거나 명세가 코드와 다르면 추측하지 말고 사용자에게 묻는다.
+- 큰 작업은 계획을 먼저 보여 주고, 명세의 작업 하나씩 진행한다.

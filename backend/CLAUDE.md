@@ -1,5 +1,7 @@
 # 백엔드 규칙 (클린 아키텍처)
 
+작업 목록: `projects`·`accounts`는 `docs/specs/backend.md`, `analysis`·`interview`·`rag`는 `docs/specs/ai.md`. API 형식은 `docs/specs/api.md`.
+
 업무 단위(BC)는 `apps/<이름>/` 하나다. 새 BC는 `apps/_template`을 복사한다. 예시는 `apps/projects`.
 
 | 계층 | 폴더 | import 가능 |
@@ -12,6 +14,7 @@
 
 - BC끼리는 서로 import하지 않는다. 데이터는 ID나 API 응답으로 주고받는다.
 - 외부 의존(DB, LLM, GitHub)은 `app/ports/output.py`에 추상 클래스로 정의하고 `adapter/outbound`에서 구현한다.
-- 라우터는 `main.py`에 `include_router`로 등록한다.
+- 기존 BC의 라우터는 `main.py`에 이미 등록돼 있다. 새 BC를 만들 때만 `include_router`를 추가한다.
+- 요청·응답 스키마는 `core/schema.py`의 `ApiModel`을 상속한다(JSON은 camelCase).
 - 환경 변수는 `core/config.py`에서만 읽는다.
 - 끝내기 전에 `pytest`를 통과시킨다. 계층 검사는 `tests/architecture`에 있다.
