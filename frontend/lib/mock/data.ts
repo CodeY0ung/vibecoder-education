@@ -1,4 +1,4 @@
-import type { MapNode } from "./types";
+import type { MapNode } from "../types";
 
 const lines = (...l: string[]) => l.join("\n");
 
@@ -40,13 +40,6 @@ const feed: MapNode = {
     ],
   },
   questions: [
-    {
-      id: "feed-1",
-      q: "목록을 왜 클라이언트에서 fetch하지 않고 서버 컴포넌트로 만들었나요?",
-      weak: "Next.js에서 기본이라서 그렇게 했어요.",
-      strong: "목록은 상호작용이 거의 없고 첫 로딩 속도가 중요합니다. 서버에서 조회하면 로딩 스피너 없이 완성된 HTML을 보내고, Prisma 코드가 번들에 들어가지 않습니다.",
-      followUp: "그럼 검색 필터를 추가하면 어떻게 바꿀 건가요?",
-    },
     {
       id: "feed-2",
       q: "N+1 문제가 무엇이고, 이 화면에서는 어떻게 피했나요?",
@@ -164,12 +157,6 @@ const joinApi: MapNode = {
       weak: "if문으로 정원을 확인하니까 한 명만 들어가요.",
       strong: "확인만으로는 둘 다 통과할 수 있는 경쟁 상태가 생깁니다. Serializable 트랜잭션으로 묶어서 DB가 충돌을 감지하면 하나를 실패시킵니다. 실패한 쪽의 재시도 처리는 아직 없어서 개선 대상입니다.",
       followUp: "트래픽이 많아지면 Serializable의 단점은 뭔가요?",
-    },
-    {
-      id: "join-2",
-      q: "userId를 왜 클라이언트에서 받지 않나요?",
-      weak: "세션에 있으니까 편해서요.",
-      strong: "클라이언트가 보내는 값은 조작할 수 있습니다. 서버가 검증한 세션에서 꺼내야 다른 사용자를 사칭할 수 없습니다.",
     },
   ],
 };

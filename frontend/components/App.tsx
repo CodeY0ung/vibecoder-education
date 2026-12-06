@@ -1,16 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { allNodes, trail } from "@/lib/data";
-import { Start } from "./Start";
-import { Diagram } from "./Diagram";
-import { CodeView } from "./CodeView";
-import { Questions } from "./Questions";
-import { Summary } from "./Summary";
-import { Assistant } from "./Assistant";
-import { Interview } from "./Interview";
-import { replayTour } from "./Tour";
-import type { Step } from "@/lib/answers";
+import { allNodes, trail } from "@/lib/mock/data";
+import { Start } from "./start/Start";
+import { Diagram } from "./map/Diagram";
+import { CodeView } from "./map/CodeView";
+import { Questions } from "./map/Questions";
+import { Summary } from "./summary/Summary";
+import { Assistant } from "./assistant/Assistant";
+import { Interview } from "./interview/Interview";
+import { replayTour } from "./tour/Tour";
+import { Login, type User } from "./account/Login";
+import { UserMenu } from "./account/UserMenu";
+import { BugReport } from "./report/BugReport";
+import { Erd } from "./map/Erd";
+import { Flow } from "./map/Flow";
+import { erd, flows } from "@/lib/mock/diagrams";
+import type { Step } from "@/lib/mock/answers";
 import type { CodeNote } from "@/lib/types";
 
 const KEY = "vibe-known";
@@ -24,6 +30,8 @@ export function App() {
   const [asking, setAsking] = useState(false);
   const [step, setStep] = useState<Step | null>(null);
   const [picked, setPicked] = useState<CodeNote | null>(null);
+  // 로그인 상태도 결과처럼 메모리에만 둔다
+  const [user, setUser] = useState<User | null>(null);
   // 한 번 연 면접은 코드를 보고 돌아와도 이어지도록 계속 둔다.
   const [interviewed, setInterviewed] = useState(false);
   useEffect(() => {
@@ -60,14 +68,25 @@ export function App() {
   const start = useCallback(() => go([]), [go]);
 
   const [, view, ...ids] = hash.split("/");
-  if (view !== "map" && view !== "summary" && view !== "interview") return <Start onDone={start} />;
+  if (view === "login") return <Login onLogin={(u) => { setUser(u); window.location.hash = "#/"; }} />;
+  if (!["map", "summary", "interview", "erd", "flow"].includes(view)) return <Start onDone={start} user={user} />;
   const interviewing = view === "interview";
 
   const nodes = trail(view === "map" ? ids : []);
   const node = nodes[nodes.length - 1];
   const path = nodes.slice(1).map((n) => n.id);
   const depth = path.length;
-  const total = allNodes().flatMap((n) => n.node.questions).length;
+  const ids15 = allNodes().flatMap((n) => n.node.questions.map((q) => q.id));
+  const total = ids15.length;
+  const ready = ids15.filter((id) => known.has(id)).length;
+  const showTabs = (view === "map" && depth === 0) || view === "erd" || view === "flow";
+  const tabs = showTabs && (
+    <nav className="view-tabs" aria-label="그림 바꾸기">
+      <a href={mapHash([])} aria-current={view === "map" ? "page" : undefined}>구조</a>
+      <a href="#/erd" aria-current={view === "erd" ? "page" : undefined}>ERD</a>
+      <a href="#/flow" aria-current={view === "flow" ? "page" : undefined}>흐름</a>
+    </nav>
+  );
   // 음성 설명의 강조는 해당 화면에 있을 때만 적용한다.
   const focus = view === "map" && step?.path.join("/") === path.join("/") ? step : null;
   const context = { path, note: view === "map" && node.code ? picked : null };
@@ -75,16 +94,20 @@ export function App() {
   return (
     <div className="shell" data-depth={view === "map" ? depth : 0} data-asking={asking && !interviewing}>
       <header>
-        <a className="brand" href="#">설명할 수 있게</a>
+        <a className="brand" href="#">바이브온</a>
         <nav>
-          <a href={mapHash([])} aria-current={view === "map" ? "page" : undefined}>지도</a>
+          <a href={mapHash([])} aria-current={view === "map" || view === "erd" || view === "flow" ? "page" : undefined}>지도</a>
           <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>
           <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 전 요약</a>
         </nav>
         <button className="replay-tour" onClick={replayTour}>튜토리얼</button>
         <span className="score">
-          {total}개 중 <b>{known.size}</b>개 준비됨
+          {total}개 중 <b>{ready}</b>개 준비됨
         </span>
+        {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
+        <button type="button" className="head-pdf" onClick={() => window.print()}>PDF로 저장</button>
+        <BugReport />
+        {user ? <UserMenu user={user} onLogout={() => setUser(null)} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
 
       {(interviewed || interviewing) && (
@@ -95,6 +118,17 @@ export function App() {
 
       {interviewing ? null : view === "summary" ? (
         <Summary known={known} go={go} />
+      ) : view === "erd" || view === "flow" ? (
+        <div className="layout single">
+          <main>
+            {tabs}
+            <div className="title">
+              <h1>{view === "erd" ? "ERD" : "핵심 실행 흐름"}</h1>
+              <p>{view === "erd" ? "DB 정의 파일에서 읽은 테이블과 관계입니다. 표의 이름을 누르면 정의한 코드로 갑니다." : "사용자 동작이 함수, 데이터를 거쳐 화면에 보이기까지의 순서입니다."}</p>
+            </div>
+            {view === "erd" ? <Erd data={erd} go={go} /> : <Flow flows={flows} go={go} />}
+          </main>
+        </div>
       ) : (
         <div className="layout">
           <aside className="gauge" aria-label="현재 깊이">
@@ -118,6 +152,7 @@ export function App() {
           </aside>
 
           <main key={node.id}>
+            {tabs}
             <div className="title">
               {depth > 0 && (
                 <a className="up" href={mapHash(path.slice(0, -1))}>

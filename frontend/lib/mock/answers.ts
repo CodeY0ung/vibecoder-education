@@ -1,5 +1,5 @@
 import { trail } from "./data";
-import type { CodeNote } from "./types";
+import type { CodeNote } from "../types";
 
 export type Visual =
   | { kind: "sequence"; actors: string[]; messages: { from: number; to: number; text: string; tone?: "bad" | "ok" }[] }

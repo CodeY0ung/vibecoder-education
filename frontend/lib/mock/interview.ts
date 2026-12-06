@@ -1,5 +1,5 @@
 import { allNodes } from "./data";
-import type { Question } from "./types";
+import type { Question } from "../types";
 
 export type Point = {
   label: string;
