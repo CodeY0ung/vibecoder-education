@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { items, judge } from "@/lib/interview";
+import { items, judge } from "@/lib/mock/interview";
 import { createRecognition, narrate } from "@/lib/speech";
 
 type Result = { said: string; first: boolean[]; hit: boolean[] };

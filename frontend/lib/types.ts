@@ -38,8 +38,8 @@ export type MapNode = {
   /** 면접에서 그대로 말할 수 있는 설명 */
   pitch: string;
   why?: { choice: string; alternative: string; limit: string };
-  /** 부모 지도 위의 위치 (0~100) */
-  pos: { x: number; y: number };
+  /** 부모 지도 위의 위치 (0~100), 없으면 자동 배치 */
+  pos?: { x: number; y: number };
   children?: MapNode[];
   edges?: Edge[];
   code?: CodeBlock;
@@ -47,3 +47,12 @@ export type MapNode = {
   evidence?: Evidence[];
   inferred?: boolean;
 };
+
+export type ErdField = { name: string; type: string; key?: "PK" | "FK" };
+export type ErdTable = { name: string; fields: ErdField[]; path?: string[] };
+// guessed: 스키마에 관계가 선언되지 않아 이름으로 추정한 관계
+export type ErdRelation = { from: string; to: string; label: string; guessed?: boolean };
+export type Erd = { tables: ErdTable[]; relations: ErdRelation[] } | null;
+
+export type FlowStep = { kind: "action" | "function" | "data" | "screen"; title: string; detail: string; path?: string[] };
+export type Flow = { name: string; steps: FlowStep[] };

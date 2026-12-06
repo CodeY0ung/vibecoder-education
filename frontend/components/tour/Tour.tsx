@@ -22,8 +22,8 @@ const at = (prefix: string) => window.location.hash.startsWith(prefix);
 const STEPS: TourStep[] = [
   {
     title: "예시 프로젝트 열기",
-    body: "“예시 프로젝트로 둘러보기”를 누르세요. 저장소 주소를 직접 넣고 분석해도 됩니다.",
-    target: [".start .link"],
+    body: "“예시 프로젝트로 둘러보기”를 누르세요. GitHub 주소나 zip을 넣고 외부 LLM 전송에 동의한 뒤 분석해도 됩니다.",
+    target: [".start .example-link"],
     done: () => at("#/map"),
     home: "",
   },

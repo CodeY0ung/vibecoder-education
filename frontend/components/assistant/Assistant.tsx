@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { findAnswer, suggestions, type Answer, type Context, type Step } from "@/lib/answers";
+import { findAnswer, suggestions, type Answer, type Context, type Step } from "@/lib/mock/answers";
 import { createRecognition, narrate } from "@/lib/speech";
 import { VisualView } from "./Visual";
 

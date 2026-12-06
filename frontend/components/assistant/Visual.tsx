@@ -1,4 +1,4 @@
-import type { Visual } from "@/lib/answers";
+import type { Visual } from "@/lib/mock/answers";
 
 export function VisualView({ v }: { v: Visual }) {
   if (v.kind === "sequence") {
