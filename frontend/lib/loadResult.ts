@@ -1,6 +1,6 @@
 import type { MapNode } from "./types";
 
-// 분석 서버를 연결하기 전에, 생성한 결과 파일을 지도에서 확인하기 위한 개발용 기능이다.
+// 서버의 분석 결과와, 개발할 때 불러오는 결과 파일을 화면에 넣기 전에 형식을 확인한다.
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 const hasStrings = (o: Record<string, unknown>, ...keys: string[]) => keys.every((k) => typeof o[k] === "string");
@@ -19,7 +19,12 @@ function isNode(v: unknown, depth: number): v is MapNode {
   return v.children === undefined || (Array.isArray(v.children) && v.children.every((c) => isNode(c, depth + 1)));
 }
 
-/** 분석 결과(Analysis) JSON에서 지도를 꺼낸다. 형식이 다르면 이유를 담아 던진다. */
+/** 분석 결과(Analysis)에서 지도를 꺼낸다. 형식이 다르면 이유를 담아 던진다. */
+export function parseMap(data: unknown): MapNode {
+  if (!isObject(data) || !isNode(data.map, 0) || data.map.id !== "root") throw new Error("분석 결과 형식이 아니에요.");
+  return data.map;
+}
+
 export function parseResult(text: string): MapNode {
   let data: unknown;
   try {
@@ -27,6 +32,5 @@ export function parseResult(text: string): MapNode {
   } catch {
     throw new Error("JSON 파일이 아니에요.");
   }
-  if (!isObject(data) || !isNode(data.map, 0) || data.map.id !== "root") throw new Error("분석 결과 형식이 아니에요.");
-  return data.map;
+  return parseMap(data);
 }
