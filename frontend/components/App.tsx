@@ -14,7 +14,6 @@ import { Interview } from "./interview/Interview";
 import { replayTour } from "./tour/Tour";
 import { Login, type User } from "./account/Login";
 import { UserMenu } from "./account/UserMenu";
-import { BugReport } from "./report/BugReport";
 import { Erd } from "./map/Erd";
 import { Flow } from "./map/Flow";
 import { erd, flows } from "@/lib/mock/diagrams";
@@ -209,7 +208,6 @@ export function App() {
         </span>
         {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
-        <BugReport />
         {user ? <UserMenu user={user} onLogout={logout} onLeave={leave} consent={consent} onConsent={setConsent} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
 

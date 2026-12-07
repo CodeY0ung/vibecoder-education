@@ -299,7 +299,7 @@ header nav a[aria-current] { color: var(--ink); font-weight: 700; box-shadow: 0 
   header, .assistant, .ask-open, .tour, .welcome, .gauge { display: none !important; }
   .shell, body { background: #fff !important; }
   :root { color-scheme: light !important; }
-  .theme-set, .sample-bar { display: none !important; }
+  .theme-set { display: none !important; }
   .layout { display: block; }
 }
 
@@ -545,7 +545,6 @@ body[data-touring] { padding-bottom: 15rem; }
 .todo li[data-ready="true"] span { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--mark-line); text-decoration-thickness: 3px; }
 
 /* 헤더 계정·제보 */
-.head-bug { color: var(--muted); font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; }
 .user-menu { position: relative; }
 .user-menu .head-login { background: none; color: var(--ink); }
 .user-pop { position: absolute; right: 0; top: calc(100% + .4rem); z-index: 15; min-width: 10rem; background: var(--raised); color: var(--ink); border: 2px solid var(--ink); border-radius: 8px; padding: .4rem; display: grid; }
