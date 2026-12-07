@@ -93,6 +93,12 @@ export function App() {
     setUser(null);
   }, []);
 
+  // 탈퇴: 서버가 계정의 세션과 토큰을 모두 지운다
+  const leave = useCallback(() => {
+    api<void>("/api/me", { method: "DELETE" }).catch(() => {});
+    setUser(null);
+  }, []);
+
   const toggle = useCallback((id: string) => {
     setKnown((prev) => {
       const next = new Set(prev);
@@ -177,7 +183,7 @@ export function App() {
         {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => window.print()}>PDF로 저장</button>
         <BugReport />
-        {user ? <UserMenu user={user} onLogout={logout} /> : <a className="head-login" href="#/login">로그인</a>}
+        {user ? <UserMenu user={user} onLogout={logout} onLeave={leave} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
 
       {canInterview && (interviewed || interviewing) && (

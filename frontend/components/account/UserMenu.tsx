@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import type { User } from "./Login";
 
-export function UserMenu({ user, onLogout }: { user: User; onLogout: () => void }) {
+export function UserMenu({ user, onLogout, onLeave }: { user: User; onLogout: () => void; onLeave: () => void }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -25,8 +25,7 @@ export function UserMenu({ user, onLogout }: { user: User; onLogout: () => void 
         <p>되돌릴 수 없습니다. 분석 결과는 원래 서버에 남지 않습니다.</p>
         <div className="row">
           <button type="button" className="cancel" onClick={() => dialog.current?.close()}>취소</button>
-          {/* shortcut: 서버 탈퇴 API가 생기면 호출 후 로그아웃 */}
-          <button type="button" className="primary danger-fill" onClick={() => { dialog.current?.close(); onLogout(); }}>탈퇴하기</button>
+          <button type="button" className="primary danger-fill" onClick={() => { dialog.current?.close(); onLeave(); }}>탈퇴하기</button>
         </div>
       </dialog>
     </div>

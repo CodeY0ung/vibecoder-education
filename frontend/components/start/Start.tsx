@@ -334,7 +334,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
               </div>
             )}
             <p className="notice">
-              분석은 1~2분 걸려요. 지금은 지도와 설명까지 만들고, 면접 질문은 아직 준비 중이에요. 결과는 탭을 닫거나
+              분석은 2~3분 걸려요. 지도와 설명, 면접 질문까지 만듭니다. 결과는 탭을 닫거나
               새로고침하면 사라집니다.
             </p>
           </>
