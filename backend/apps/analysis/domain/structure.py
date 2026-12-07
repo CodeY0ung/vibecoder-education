@@ -95,6 +95,7 @@ def build_outline(texts: Mapping[str, str], parsed: Mapping[str, ParsedFile], bu
                 chars=len(text),
                 lines=text.count("\n") + (not text.endswith("\n") and bool(text)),
                 symbols=found.symbols,
+                callbacks=found.callbacks,
                 references=tuple(sorted(references)),
                 routes=found.routes + _next_routes(path, found),
                 tables=_tables(language, text),

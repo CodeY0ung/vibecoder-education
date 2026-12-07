@@ -20,6 +20,10 @@ function isNode(v: unknown, depth: number): v is MapNode {
   }
   const a = v.architecture;
   if (a !== undefined && !(isObject(a) && isList(a.parts, "id", "name", "tech", "summary") && isList(a.links, "from", "to", "label"))) return false;
+  const legs = v.segments;
+  if (legs !== undefined && !(isList(legs, "from", "to") && (legs as { steps?: unknown }[]).every((l) => Array.isArray(l.steps)))) return false;
+  const io = v.io;
+  if (io !== undefined && !(isObject(io) && hasStrings(io, "receives", "passes") && Array.isArray(io.branches))) return false;
   return v.children === undefined || (Array.isArray(v.children) && v.children.every((c) => isNode(c, depth + 1)));
 }
 

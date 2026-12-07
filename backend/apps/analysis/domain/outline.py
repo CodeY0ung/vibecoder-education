@@ -28,6 +28,7 @@ class ParsedFile:
     symbols: tuple[Symbol, ...] = ()
     imports: tuple[str, ...] = ()
     routes: tuple[Route, ...] = ()
+    callbacks: tuple[Symbol, ...] = ()  # 이름 없이 넘긴 처리 함수
 
 
 @dataclass(frozen=True)
@@ -45,6 +46,7 @@ class FileOutline:
     is_config: bool = False
     is_test: bool = False
     score: int = 0
+    callbacks: tuple[Symbol, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -35,6 +35,9 @@ _SYMBOLS = {
     "interface_declaration": "type", "type_alias_declaration": "type", "enum_declaration": "type",
     "type_spec": "type", "enum_item": "type", "trait_item": "type",
 }
+# 호출에 바로 넘기는 함수: router.get('/x', async () => {}), bot.on('message', function () {})
+_INLINE = ("arrow_function", "function_expression", "func_literal", "lambda_literal", "anonymous_function")
+_ARGUMENTS = ("arguments", "argument_list", "value_arguments")
 _VERBS = {"get", "post", "put", "patch", "delete"}
 _SPRING = {
     "GetMapping": "GET", "PostMapping": "POST", "PutMapping": "PUT", "PatchMapping": "PATCH",
@@ -103,7 +106,11 @@ class TreeSitterParser(CodeParser):
         symbols: list[Symbol] = []
         imports: list[str] = []
         routes: list[Route] = []
+        callbacks: list[Symbol] = []
         for node in _walk(root):
+            callback = self._callback(node)
+            if callback:
+                callbacks.append(callback)
             symbol = self._symbol(language, node, root)
             if symbol:
                 symbols.append(symbol)
@@ -111,7 +118,7 @@ class TreeSitterParser(CodeParser):
             route = self._route(language, node)
             if route:
                 routes.append(route)
-        return ParsedFile(tuple(symbols), tuple(dict.fromkeys(imports)), tuple(routes))
+        return ParsedFile(tuple(symbols), tuple(dict.fromkeys(imports)), tuple(routes), tuple(callbacks))
 
     def _symbol(self, language: str, node: Node, root: Node) -> Symbol | None:
         kind = _SYMBOLS.get(node.type)
@@ -130,6 +137,24 @@ class TreeSitterParser(CodeParser):
         if not name:
             return None
         return Symbol(name, kind, node.start_point[0] + 1, node.end_point[0] + 1)
+
+    def _callback(self, node: Node) -> Symbol | None:
+        """이름 없는 함수는 어디에 넘기는지로 이름을 붙인다. 범위는 그 호출 전체다."""
+        parent = node.parent
+        if node.type not in _INLINE or parent is None:
+            return None
+        if parent.type == "assignment_expression":  # exports.handler = async () => {}
+            name, outer = _text(parent.child_by_field_name("left")), parent
+        elif parent.type in _ARGUMENTS and parent.parent is not None:
+            outer = parent.parent
+            callee = _text(outer.child_by_field_name("function")).split("(")[0][-40:]
+            label = next((s for s in map(_string, parent.named_children) if s), "")
+            name = f"{callee} {label}" if callee and label else ""
+        else:
+            return None
+        if not name:
+            return None
+        return Symbol(name, "function", outer.start_point[0] + 1, node.end_point[0] + 1)
 
     def _imports(self, language: str, node: Node) -> list[str]:
         kind = node.type

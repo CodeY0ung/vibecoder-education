@@ -184,7 +184,10 @@ type MapNode = {
   children?: MapNode[];
   edges?: { from: string; to: string; label: string;
             guessed?: boolean }[];             // 코드에서 직접 호출을 확인하지 못한 연결
-  flow?: boolean;                      // 하위 노드가 실행 순서인 기능
+  flow?: boolean;                      // 하위 노드가 데이터가 거치는 단계인 기능
+  segments?: { from: string; to: string; steps: string[];  // 기능에만. 데이터가 출발해 도착할 때까지
+               failure: boolean }[];             // 실패했을 때만 지나는 길
+  io?: { receives: string; passes: string; branches: string[] };  // 단계에만
   architecture?: {                     // 최상위 노드에만. layer 1 화면, 2 서버, 3 저장소와 외부 서비스
     parts: { id: string; layer: number; name: string; tech: string; summary: string }[];
     links: { from: string; to: string; label: string }[];
@@ -201,9 +204,9 @@ type MapNode = {
 화면이 깨지지 않으려면 분석 결과가 지켜야 하는 조건입니다.
 
 1. 맨 위 노드의 `id`는 `root`이고, 그 `pitch`가 요약 화면의 1분 소개입니다.
-2. 깊이는 세 단계까지입니다: 전체 구조(root) → 기능(`flow: true`) → 실행 단계. 기능의 `children`은 실행 순서이고, `edges`는 앞 단계에서 다음 단계로 넘기는 것입니다.
+2. 깊이는 세 단계까지입니다: 전체 구조(root) → 기능(`flow: true`) → 단계. 기능의 `segments.steps`가 `children`의 id를 순서대로 담고, 실패 길은 성공 길 뒤에 둡니다. `edges`는 이어지는 두 단계 사이에만 있습니다.
 3. 노드 `id`는 영문 소문자, 숫자, `-`만 쓰고 형제끼리 겹치지 않습니다. 질문 `id`는 지도 전체에서 겹치지 않습니다.
-4. 기능은 1~5개, 기능의 단계는 1~5개입니다. 맨 아래 노드(단계)는 `code`를 가집니다. 여러 기능이 같은 코드를 보여 줄 수 있습니다.
+4. 기능은 1~5개, 기능의 단계는 1~18개입니다. 맨 아래 노드(단계)는 `code`와 `io`를 가집니다. 같은 코드가 여러 단계에 나올 수 있습니다. root와 기능의 `pitch`는 줄바꿈이 있는 말하기용 설명이며 파일명과 함수명을 쓰지 않습니다.
 5. `code.notes`는 1개 이상이고, 줄 번호는 `source` 범위 안이며 서로 겹치지 않습니다.
 6. 전체 질문은 15개이며(FR-10), root와 기능에만 둡니다. root와 모든 기능에 1개 이상 있고, 단계의 `questions`는 빈 배열입니다.
 7. `edges`의 `from`, `to`는 같은 노드의 자식 `id`입니다.

@@ -5,8 +5,8 @@ import { allNodes, isExample, openProject, trail } from "@/lib/mock/data";
 import { Start } from "./start/Start";
 import { Diagram } from "./map/Diagram";
 import { CodeView } from "./map/CodeView";
-import { FlowCode } from "./map/FlowCode";
 import { Overview } from "./map/Overview";
+import { Trace } from "./map/Trace";
 import { Questions } from "./map/Questions";
 import { Summary } from "./summary/Summary";
 import { Assistant } from "./assistant/Assistant";
@@ -182,7 +182,7 @@ export function App() {
             </div>
 
             {flowMap && depth === 0 && <Overview node={node} onOpen={(id) => go([id])} />}
-            {node.flow && <FlowCode feature={node} initial={found[2]?.id} onSelect={setPicked} />}
+            {node.flow && <Trace feature={node} onSelect={setPicked} />}
             {!flowMap && node.children && (
               <>
                 <p className="hint">블록을 누르면 한 단계 더 들어갑니다.</p>
@@ -196,11 +196,11 @@ export function App() {
               <p className="pitch">{node.pitch}</p>
               {node.why && (
                 <dl>
-                  <dt>선택</dt>
+                  <dt>{flowMap ? "이유" : "선택"}</dt>
                   <dd>{node.why.choice}</dd>
                   <dt>대안</dt>
                   <dd>{node.why.alternative}</dd>
-                  <dt>한계</dt>
+                  <dt>{flowMap ? "약점" : "한계"}</dt>
                   <dd>{node.why.limit}</dd>
                 </dl>
               )}

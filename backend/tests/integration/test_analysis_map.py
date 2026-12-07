@@ -35,22 +35,42 @@ SOURCES = {
 }
 
 
-def listed(prompt: str) -> dict[str, tuple[str, int, int]]:
-    """계획 지시문의 candidates 목록: 이름 -> (번호, 시작, 끝)"""
-    found = re.findall(r"^(c\d+) [^:\n]+:(\d+)-(\d+) (\w+)$", prompt, re.M)
-    return {name: (cid, int(start), int(end)) for cid, start, end, name in found}
+def listed(prompt: str) -> dict[str, str]:
+    """계획 지시문의 candidates 목록: 함수 이름 -> 번호"""
+    return {name: cid for cid, name in re.findall(r"^(u\d+) [^:\n]+:\d+-\d+ (\w+)$", prompt, re.M)}
 
 
-def leaf_answer(prompt: str) -> dict:
-    start, end = map(int, re.search(r"설명할 코드 \((\d+)~(\d+)줄\)", prompt).groups())
-    notes = [{"from": start + i * 2, "to": start + i * 2 + 1, "title": f"t{i}", "body": "b"} for i in range(3)]
-    return {"tech": "Python", "summary": "s", "pitch": "p", "why": WHY, "show_from": start, "show_to": end, "notes": notes}
+def bundled(prompt: str) -> dict[str, tuple[str, int, int]]:
+    """추적 지시문의 코드 조각: 함수 이름 -> (번호, 첫 줄, 마지막 줄)"""
+    found = {}
+    for block in prompt.split("### ")[1:]:
+        header, *lines = block.strip().split("\n")
+        cid, name = header.split(" ")[0], header.rsplit("(", 1)[1].rstrip(")")
+        numbers = [int(line.split("|")[0]) for line in lines if "|" in line]
+        found[name] = (cid, numbers[0], numbers[-1])
+    return found
 
 
-def step(names, name, passes="", step_id=None, label=None):
-    return {"id": step_id or name, "name": label or name, "candidate": names[name][0] if name in names else name, "passes": passes}
+def step(units, name, label=None, first=None, branches=()):
+    cid, start, end = units.get(name, (name, 1, 2))
+    line = start if first is None else first
+    return {"unit": cid, "name": label or name, "receives": f"{cid}에서 받음", "does": f"{cid}가 처리한다",
+            "passes": f"{name} 결과", "branches": list(branches),
+            "lines": [{"from": line, "to": line + 1, "title": "t", "body": "b", "kind": "change"}]}
 
 
+def trace_answer(prompt: str) -> dict:
+    units = bundled(prompt)
+    return {"segments": [
+        {"from": "실패", "to": "화면", "failure": True, "steps": [step(units, "join", "오류", branches=["가득 차면 거절"])]},
+        {"from": "입력", "to": "저장", "failure": False,
+         "steps": [step(units, "main", "시작"), step(units, "join", "참여"), step(units, "u999"),
+                   step(units, "join", "범위 밖", first=900)]},
+    ]}
+
+
+TALK = {"tech": "Python", "summary": "s", "definition": "모임에 참여하는 흐름입니다.", "flow": ["값을 받습니다.", "저장합니다."],
+        "why": WHY, "caution": "저장 전에 확인합니다."}
 ARCHITECTURE = {
     "parts": [{"id": "db", "layer": 9, "name": "DB", "tech": "t", "summary": "s"},
               {"id": "api", "layer": 2, "name": "서버", "tech": "t", "summary": "s"}],
@@ -59,26 +79,21 @@ ARCHITECTURE = {
 
 
 class FakeLlm(LlmClient):
-    def __init__(self, leaf=leaf_answer, architecture=ARCHITECTURE):
-        self.requests, self.leaf, self.architecture = [], leaf, architecture
+    def __init__(self, trace=trace_answer, talk=TALK, architecture=ARCHITECTURE):
+        self.requests, self.trace, self.talk, self.architecture = [], trace, talk, architecture
 
     async def generate(self, request):
         self.requests.append(request)
         if request.feature == "map-plan":
             names = listed(request.prompt)
-            join = [step(names, "main", "요청", "Start!"), step(names, "join", "인원", "join-group", "참여"),
-                    step(names, "huge", "", "join-group", "큰 함수"), step(names, "c999")]
-            data = {"features": [{"id": "Join Group!", "name": "모임 참여", "steps": join},
-                                 {"id": "again", "name": "다시", "steps": [step(names, "join")]},
-                                 {"id": "none", "name": "없음", "steps": [step(names, "c999")]}]}
-        elif request.feature == "explain" and "설명할 코드" in request.prompt:
-            data = self.leaf(request.prompt)
-        elif request.feature == "explain":
-            data = {"tech": "t", "summary": "s", "pitch": "p", "why": WHY}
+            data = {"features": [{"id": "Join Group!", "name": "모임 참여", "starts": [names["main"], "u999"]},
+                                 {"id": "none", "name": "없음", "starts": ["u999"]}]}
+        elif request.feature == "trace":
+            data = self.trace(request.prompt)
         elif request.feature == "architecture":
             data = self.architecture
         else:
-            data = {"tech": "Python", "summary": "s", "pitch": "모임 서비스입니다.", "why": WHY}
+            data = self.talk
         return LlmReply(data=data, input_tokens=10, output_tokens=5)
 
 
@@ -96,17 +111,19 @@ def test_map_follows_the_api_conditions(tmp_path):
     data = MapNodeSchema.dump(build(tmp_path, client))
 
     assert data["id"] == "root" and data["name"] == "demo" and data["pitch"].endswith(rules.INTRO_BLANK)
-    assert [(f["id"], f["flow"]) for f in data["children"]] == [("join-group", True), ("again", True)]
-    join = data["children"][0]
-    assert [c["id"] for c in join["children"]] == ["start", "join-group", "join-group-2"]
-    # main은 join이 정의된 모듈을 가져오지만 부르지 않으므로 두 연결 모두 추정이다
-    assert [(e["from"], e["to"], e["label"], e["guessed"]) for e in join["edges"]] == [
-        ("start", "join-group", "요청", True), ("join-group", "join-group-2", "인원", True),
+    [feature] = data["children"]
+    assert (feature["id"], feature["flow"]) == ("join-group", True)
+    assert feature["pitch"] == "모임에 참여하는 흐름입니다.\n\n1. 값을 받습니다.\n2. 저장합니다.\n\n헷갈리기 쉬운 점: 저장 전에 확인합니다."
+    # 없는 조각과 조각 밖의 줄은 버리고, 실패 길은 성공 길 뒤에 둔다
+    assert [c["name"] for c in feature["children"]] == ["시작", "참여", "오류"]
+    assert [(g["from"], g["failure"], g["steps"]) for g in feature["segments"]] == [
+        ("입력", False, ["s1", "s2"]), ("실패", True, ["s3"]),
     ]
-    assert [p["layer"] for p in data["architecture"]["parts"]] == [2, 3]
-    assert data["architecture"]["links"] == [{"from": "api", "to": "db", "label": "SQL"}]
-    assert all(15 <= c["pos"][axis] <= 85 for c in join["children"] for axis in "xy")
-    for leaf in [leaf for feature in data["children"] for leaf in feature["children"]]:
+    # main은 join의 모듈을 가져오지만 부르지 않아 추정이다. 성공 길과 실패 길 사이에는 연결이 없다
+    assert [(e["from"], e["to"], e["guessed"]) for e in feature["edges"]] == [("s1", "s2", True)]
+    assert feature["children"][2]["io"]["branches"] == ["가득 차면 거절"]
+    assert feature["children"][0]["io"]["receives"] == "main에서 받음"  # 조각 번호는 함수 이름으로
+    for leaf in feature["children"]:
         code = leaf["code"]
         shown = code["source"].split("\n")
         original = (tmp_path / code["path"]).read_text(encoding="utf-8").split("\n")
@@ -115,35 +132,30 @@ def test_map_follows_the_api_conditions(tmp_path):
         last = code["startLine"] + len(shown) - 1
         assert all(code["startLine"] <= n["from"] <= n["to"] <= last for n in code["notes"])
         assert "children" not in leaf and "flow" not in leaf
+    assert [p["layer"] for p in data["architecture"]["parts"]] == [2, 3]
+    assert data["architecture"]["links"] == [{"from": "api", "to": "db", "label": "SQL"}]
     assert data["questions"] == [] and data["inferred"] is True
-    explained = [r for r in client.requests if "설명할 코드" in r.prompt]
-    assert len(explained) == 3  # 두 기능이 같이 쓰는 join은 한 번만 설명한다
-    assert not any("test_main" in r.prompt for r in explained)
+    assert not any("test_main" in r.prompt for r in client.requests if r.feature == "trace")
 
 
-def test_bad_notes_are_retried_with_high_effort_then_the_step_is_dropped(tmp_path):
-    def bad(prompt):
-        answer = leaf_answer(prompt)
-        if "단계 이름: 참여" in prompt:
-            answer["notes"] = [{"from": 900, "to": 901, "title": "x", "body": "y"}]
-        return answer
-
-    client = FakeLlm(bad)
+def test_spoken_explanation_with_code_names_is_asked_again_once(tmp_path):
+    client = FakeLlm(talk={**TALK, "flow": ["join_group()을 부릅니다."]})
     data = MapNodeSchema.dump(build(tmp_path, client))
-    tried = [r.effort for r in client.requests if "단계 이름: 참여" in r.prompt]
-    assert tried == ["medium", "high"]
-    assert [[c["name"] for c in f["children"]] for f in data["children"]] == [["main", "큰 함수"]]
+    asked = [r for r in client.requests if r.feature == "explain"]
+    assert len(asked) == 2 and "코드 이름" in asked[1].prompt
+    assert data["children"]  # 두 번째 결과는 받아들인다
+
+
+def test_fails_when_no_flow_can_be_traced_and_never_uses_high_effort(tmp_path):
+    client = FakeLlm(trace=lambda prompt: {"segments": []})
+    with pytest.raises(LlmFailed):
+        build(tmp_path, client)
+    assert [r.effort for r in client.requests if r.feature == "trace"] == ["low", "medium"]
 
 
 def test_map_is_built_without_the_architecture_picture(tmp_path):
     data = MapNodeSchema.dump(build(tmp_path, FakeLlm(architecture={"parts": [], "links": []})))
     assert "architecture" not in data and data["children"]
-
-
-def test_fails_when_no_feature_can_be_explained(tmp_path):
-    client = FakeLlm(lambda prompt: {"nothing": True})
-    with pytest.raises(LlmFailed):
-        build(tmp_path, client)
 
 
 def test_repository_without_code_fails_without_calling_the_model(tmp_path):
@@ -154,7 +166,7 @@ def test_repository_without_code_fails_without_calling_the_model(tmp_path):
 
 
 def test_symbols_of_a_language_without_parser_come_from_the_model_and_are_checked(tmp_path):
-    code = "proc join() =\n" + "".join(f"  echo {i}\n" for i in range(10)) + "".join("# 여백\n" for _ in range(90))
+    code = "proc join() =\n" + "".join(f"  echo {i}\n" for i in range(10)) + "".join("# 여백\n" for _ in range(120))
 
     class Supplement(FakeLlm):
         async def generate(self, request):
@@ -167,8 +179,12 @@ def test_symbols_of_a_language_without_parser_come_from_the_model_and_are_checke
                 self.requests.append(request)
                 names = listed(request.prompt)
                 assert set(names) == {"join"}  # 이름이 그 줄에 없는 것은 버린다
-                feature = {"id": "join", "name": "참여", "steps": [step(names, "join")]}
+                feature = {"id": "join", "name": "참여", "starts": [names["join"]]}
                 return LlmReply(data={"features": [feature]}, input_tokens=1, output_tokens=1)
+            if request.feature == "trace":
+                self.requests.append(request)
+                segment = {"from": "a", "to": "b", "failure": False, "steps": [step(bundled(request.prompt), "join")]}
+                return LlmReply(data={"segments": [segment]}, input_tokens=1, output_tokens=1)
             return await super().generate(request)
 
     client = Supplement()
@@ -200,9 +216,16 @@ def test_upload_job_ends_done_with_the_analysis(tmp_path):
     assert data["map"]["name"] == "demo" and data["interview"] == [] and "createdAt" in data
 
 
-@pytest.mark.parametrize("span, expected",[((1, 120), (1, 80)), ((30, 60), (30, 60)), ((10, 119), (10, 89))])
-def test_long_code_is_cut_to_eighty_lines(span, expected):
-    assert rules.window(1, 120, *span) == expected
+@pytest.mark.parametrize("start, end, noted, expected", [
+    (1, 60, 30, (1, 60)), (1, 200, 100, (97, 176)), (1, 200, 2, (1, 80)), (1, 100, 99, (96, 100)),
+])
+def test_long_code_is_cut_to_eighty_lines(start, end, noted, expected):
+    assert rules.shown_range(start, end, [rules.Note(noted, noted, "t", "b")]) == expected
+
+
+def test_code_names_are_found_in_spoken_text():
+    assert rules.code_names("useAuth.ts의 loginMutation이 access_token을 login()에 넘깁니다") != ()
+    assert rules.code_names("DB에서 계정을 찾고 JWT 토큰을 만들어 PostgreSQL에 저장합니다.") == ()
 
 
 def test_overlapping_notes_are_dropped():

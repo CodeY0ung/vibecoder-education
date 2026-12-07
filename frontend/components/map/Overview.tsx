@@ -7,14 +7,19 @@ export function Overview({ node, onOpen }: { node: MapNode; onOpen: (id: string)
       {node.architecture && <Blueprint data={node.architecture} />}
       <section className="features">
         <h2>기능별 흐름</h2>
-        <p className="hint">기능을 누르면 화면에서 서버까지 코드가 실행되는 순서를 봅니다.</p>
+        <p className="hint">기능을 누르면 데이터가 어디서 시작해 어디까지 가는지 코드로 따라갑니다.</p>
         <ul>
           {node.children?.map((c) => (
             <li key={c.id}>
               <button type="button" data-id={c.id} onClick={() => onOpen(c.id)}>
                 <strong>{c.name}</strong>
                 <span>{c.summary}</span>
-                <small>{c.children?.map((step) => step.name).join(" → ")}</small>
+                <small>
+                  {c.segments
+                    ?.filter((g) => !g.failure)
+                    .map((g) => `${g.from} → ${g.to}`)
+                    .join(", ")}
+                </small>
               </button>
             </li>
           ))}

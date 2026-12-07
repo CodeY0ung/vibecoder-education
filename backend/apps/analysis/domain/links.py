@@ -37,7 +37,8 @@ def _body(text: str, start: int, end: int) -> str:
 
 
 def _method(code: str) -> str:
-    return next((m.group(1) or m.group(2) for m in _METHOD.finditer(code)), "").upper()
+    found = next((m.group(1) or m.group(2) for m in _METHOD.finditer(code)), "")
+    return found.upper() or ("GET" if re.search(r"\bfetch\(", code) else "")  # fetch는 방식이 없으면 GET
 
 
 def _full_path(text: str, route: str) -> str:
@@ -67,10 +68,12 @@ def _client_functions(outline: Outline, texts: Mapping[str, str]) -> dict[str, d
 def find_links(outline: Outline, texts: Mapping[str, str], found: tuple[Candidate, ...]) -> tuple[Link, ...]:
     by_path = {item.path: item for item in outline.files}
     functions = _client_functions(outline, texts)
-    handlers = [
-        (route, candidate) for candidate in found for route in by_path[candidate.path].routes
-        if candidate.start_line - 4 <= route.line <= candidate.end_line
-    ]
+    handlers = []
+    for item in outline.files:
+        for route in item.routes:
+            near = [c for c in found if c.path == item.path and c.start_line - 4 <= route.line <= c.end_line]
+            if near:  # 라우트를 등록하는 바깥 함수가 아니라 처리하는 코드
+                handlers.append((route, min(near, key=lambda c: c.end_line - c.start_line)))
 
     def serving(method: str, url: str) -> Candidate | None:
         wanted = _segments(url)
@@ -114,3 +117,51 @@ def find_links(outline: Outline, texts: Mapping[str, str], found: tuple[Candidat
             if not outer and re.search(rf"\b{re.escape(b.name)}\b", code):
                 links[(a.id, b.id)] = Link(a.id, b.id, CALL)
     return tuple(links.values())
+
+
+def neighbourhood(
+    starts: tuple[str, ...], outline: Outline, found: tuple[Candidate, ...], links: tuple[Link, ...],
+    texts: Mapping[str, str], budget: int,
+) -> tuple[Candidate, ...]:
+    """시작점에서 가까운 순서로 불리는 코드와 부르는 코드를 모은다. 글자 수 한도까지.
+
+    남는 자리는 가져다 쓰는 파일의 코드로 채운다. 이름으로 확인하지 못한 연결(주입, 이벤트)도 모델이 볼 수 있어야 한다.
+    """
+    by_id = {c.id: c for c in found}
+    ahead: dict[str, list[str]] = {}
+    behind: dict[str, list[str]] = {}
+    for link in links:
+        ahead.setdefault(link.source, []).append(link.target)
+        behind.setdefault(link.target, []).append(link.source)
+    order: list[Candidate] = []
+    seen: set[str] = set()
+    frontier = [(0, number, start) for number, start in enumerate(starts)]
+    count, size = len(frontier), 0
+    references = {item.path: set(item.references) for item in outline.files}
+
+    def length_of(unit: Candidate) -> int:
+        return sum(len(line) + 6 for line in texts[unit.path].split("\n")[unit.start_line - 1 : unit.end_line])
+
+    while frontier:
+        frontier.sort()
+        distance, _, current = frontier.pop(0)
+        if current in seen or distance > 6:
+            continue
+        seen.add(current)
+        unit = by_id[current]
+        length = length_of(unit)
+        if size + length > budget:
+            continue
+        size += length
+        order.append(unit)
+        # 부르는 쪽은 불리는 쪽보다 뒤로 미룬다
+        for step, others in ((1, ahead.get(current, [])), (2, behind.get(current, []))):
+            for other in others:
+                frontier.append((distance + step, count, other))
+                count += 1
+    nearby = set().union(*(references.get(unit.path, set()) for unit in order)) if order else set()
+    for unit in found:
+        if unit.id not in seen and unit.path in nearby and size + length_of(unit) <= budget:
+            size += length_of(unit)
+            order.append(unit)
+    return tuple(order)

@@ -68,6 +68,19 @@ class CodeSchema(_Part):
     notes: list[NoteSchema]
 
 
+class SegmentSchema(_Part):
+    source: str = Field(serialization_alias="from")
+    target: str = Field(serialization_alias="to")
+    steps: list[str]
+    failure: bool
+
+
+class IoSchema(_Part):
+    receives: str
+    passes: str
+    branches: list[str]
+
+
 class MapNodeSchema(_Part):
     id: str
     name: str
@@ -81,6 +94,8 @@ class MapNodeSchema(_Part):
     code: CodeSchema | None = None
     flow: bool | None = None
     architecture: ArchitectureSchema | None = None
+    segments: list[SegmentSchema] | None = None
+    io: IoSchema | None = None
     questions: list[Any]
     inferred: bool
 

@@ -19,7 +19,7 @@ from core.config import get_settings
 
 DEFAULT_MODEL = "claude-haiku-5-5"
 # 헤드리스는 호출마다 claude 프로세스가 떠서 동시 호출을 줄인다
-CLI_PARALLEL = 4
+CLI_PARALLEL = 6
 
 
 def build_llm_client() -> LlmClient:

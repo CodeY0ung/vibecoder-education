@@ -1,9 +1,10 @@
-"""지도 만들기: 계획 1회(기능과 실행 순서) → 단계 설명(병렬) → 기능 설명(병렬) → 전체 구조와 소개.
+"""지도 만들기: 계획 1회(기능과 시작점) → 기능마다 데이터 흐름 추적과 말할 설명 → 전체 구조와 소개.
 
-LLM은 후보 번호를 고르고 글을 쓴다. 코드 원문, 줄 범위, 위치, id, 연결의 확인 여부는 코드가 정한다.
+LLM은 코드 조각 번호와 줄을 고르고 글을 쓴다. 코드 원문, id, 연결의 확인 여부는 코드가 정한다.
 """
 import asyncio
 import logging
+import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -16,7 +17,7 @@ from apps.analysis.domain import languages
 from apps.analysis.domain import map as rules
 from apps.analysis.domain.candidates import Candidate
 from apps.analysis.domain.errors import LlmFailed
-from apps.analysis.domain.links import HTTP, Link, find_links
+from apps.analysis.domain.links import HTTP, Link, find_links, neighbourhood
 from apps.analysis.domain.llm import Effort, LlmRequest
 from apps.analysis.domain.outline import Outline, Symbol
 
@@ -26,26 +27,20 @@ TREE_CHARS = 30_000
 CODE_CHARS = 100_000
 README_CHARS = 4_000
 LINKS_SHOWN = 200
+TRACE_CHARS = 30_000  # 기능 하나를 추적할 때 보내는 코드
 SUPPLEMENT_FILES = 5  # 파서가 없는 언어에서 심볼을 보완할 파일 수
-SUPPLEMENT_BELOW = 8  # 후보가 이보다 적을 때만 보완한다
+SUPPLEMENT_BELOW = 8  # 코드 조각이 이보다 적을 때만 보완한다
 _UNUSABLE = "AI가 지도를 만들지 못했습니다. 잠시 후 다시 시도해 주세요."
+_KINDS = {"receive": "받음", "change": "처리", "send": "넘김"}
 
 Parsed = TypeVar("Parsed")
-
-
-@dataclass(frozen=True)
-class _Step:
-    id: str
-    name: str
-    candidate: Candidate
-    passes: str
 
 
 @dataclass(frozen=True)
 class _Feature:
     id: str
     name: str
-    steps: tuple[_Step, ...]
+    starts: tuple[str, ...]
 
 
 class MapBuilder:
@@ -57,7 +52,7 @@ class MapBuilder:
     ) -> rules.MapNode:
         texts = {item.path: (folder / item.path).read_text(encoding="utf-8") for item in outline.files}
         outline = await self._supplement(outline, texts)
-        found = snippets.with_handlers(outline, snippets.build_candidates(outline, texts))
+        found = snippets.build_units(outline, texts)
         if not found:
             raise LlmFailed("설명할 코드를 찾지 못했습니다. 소스 코드가 있는 저장소인지 확인해 주세요.")
 
@@ -66,41 +61,34 @@ class MapBuilder:
         features = await self._plan(context, found)
         on_step(2)
 
-        # 여러 기능이 같이 쓰는 코드는 한 번만 설명한다
-        unique: dict[str, _Step] = {}
-        for feature in features:
-            for step in feature.steps:
-                unique.setdefault(step.candidate.id, step)  # 설명은 먼저 나온 단계 이름으로 요청한다
-        leaves = await asyncio.gather(*(self._leaf(step, texts) for step in unique.values()))
-        explained = {cid: leaf for cid, leaf in zip(unique, leaves) if leaf is not None}
-        kept = [
-            (feature, [s for s in feature.steps if s.candidate.id in explained]) for feature in features
-        ]
-        built = await asyncio.gather(
-            *(self._feature(feature, steps, explained, links) for feature, steps in kept if steps)
-        )
-        if not built:
-            raise LlmFailed(_UNUSABLE)
-
-        root, blueprint = await asyncio.gather(
-            self._root(name, texts, built), self._architecture(context)
-        )
-        return replace(root, architecture=blueprint)
+        blueprint = asyncio.create_task(self._architecture(context))
+        try:
+            traced = await asyncio.gather(*(self._feature(f, outline, found, links, texts) for f in features))
+            built = [node for node in traced if node is not None]
+            if not built:
+                raise LlmFailed(_UNUSABLE)
+            root = await self._root(name, texts, built)
+            return replace(root, architecture=await blueprint)
+        finally:
+            blueprint.cancel()  # 이미 끝났으면 아무 일도 없다
 
     # 호출과 재시도
 
     async def _ask(
         self, feature: str, system: str, prompt: str, schema: dict[str, Any], effort: Effort,
-        parse: Callable[[dict[str, Any]], Parsed],
+        parse: Callable[[dict[str, Any]], Parsed], again: Effort = "high",
     ) -> Parsed:
-        """실패하면 이유를 붙여 high로 한 번 더 부른다."""
+        """실패하면 이유를 붙여 한 번 더 부른다."""
         try:
             reply = await self._gateway.generate(LlmRequest(feature, system, prompt, schema, effort))
             return parse(reply.data)
         except (LlmFailed, ValueError, KeyError, TypeError) as error:
             reason = str(error) if isinstance(error, ValueError) else "결과 형식이 맞지 않음"
-            retry = f"{prompt}\n\n이전 결과는 쓸 수 없었다: {reason}. 규칙을 지켜 다시 만들어라."
-            reply = await self._gateway.generate(LlmRequest(feature, system, retry, schema, "high"))
+            # 사유는 우리가 만든 검사 문장이거나 빠진 필드 이름이다. 코드 내용은 남기지 않는다
+            detail = str(error) if isinstance(error, (ValueError, KeyError)) else ""
+            logger.info("llm retry feature=%s error=%s detail=%s", feature, type(error).__name__, detail)
+            retry =f"{prompt}\n\n이전 결과는 쓸 수 없었다: {reason}. 규칙을 지켜 다시 만들어라."
+            reply = await self._gateway.generate(LlmRequest(feature, system, retry, schema, again))
             try:
                 return parse(reply.data)
             except (ValueError, KeyError, TypeError) as second:
@@ -109,7 +97,7 @@ class MapBuilder:
     # 파서가 없는 언어 보완
 
     async def _supplement(self, outline: Outline, texts: Mapping[str, str]) -> Outline:
-        if len(snippets.build_candidates(outline, texts)) >= SUPPLEMENT_BELOW:
+        if len(snippets.build_units(outline, texts)) >= SUPPLEMENT_BELOW:
             return outline
         targets = [
             item for item in outline.files
@@ -140,26 +128,17 @@ class MapBuilder:
     # 계획
 
     async def _plan(self, context: str, found: tuple[Candidate, ...]) -> tuple[_Feature, ...]:
-        by_id = {c.id: c for c in found}
+        known = {c.id for c in found}
 
         def parse(data: dict[str, Any]) -> tuple[_Feature, ...]:
-            features, feature_ids = [], set()
+            features, used = [], set()
             for number, raw in enumerate(data["features"][: rules.MAX_FEATURES], 1):
-                steps, step_ids, seen = [], set(), set()
-                for index, item in enumerate(raw["steps"][: rules.MAX_STEPS], 1):
-                    candidate = by_id.get(item["candidate"])
-                    if candidate is None or candidate.id in seen:
-                        continue
-                    seen.add(candidate.id)
-                    steps.append(_Step(
-                        rules.node_id(item["id"], f"step-{index}", step_ids),
-                        item["name"].strip() or candidate.name, candidate, item["passes"].strip(),
-                    ))
-                if steps:
-                    feature_id = rules.node_id(raw["id"], f"feature-{number}", feature_ids)
-                    features.append(_Feature(feature_id, raw["name"].strip() or feature_id, tuple(steps)))
+                starts = tuple(dict.fromkeys(s for s in raw["starts"] if s in known))[:3]
+                if starts:
+                    feature_id = rules.node_id(raw["id"], f"feature-{number}", used)
+                    features.append(_Feature(feature_id, raw["name"].strip() or feature_id, starts))
             if not features:
-                raise ValueError("candidates에 있는 번호를 고른 기능이 하나도 없음")
+                raise ValueError("starts에 candidates의 번호를 고른 기능이 하나도 없음")
             return tuple(features)
 
         return await self._ask("map-plan", prompts.PLAN_SYSTEM, context, prompts.PLAN_SCHEMA, "high", parse)
@@ -203,60 +182,62 @@ class MapBuilder:
             + f"\n\n## candidates\n{listing}\n\n## 연결\n{wiring}\n\n## 주요 파일 내용\n" + "\n".join(bodies)
         )
 
-    # 설명
-
-    async def _leaf(self, step: _Step, texts: Mapping[str, str]) -> rules.MapNode | None:
-        candidate = step.candidate
-        text = texts[candidate.path]
-        start, end = candidate.start_line, candidate.end_line
-
-        def parse(data: dict[str, Any]) -> rules.MapNode:
-            first, last = rules.window(start, end, data["show_from"], data["show_to"])
-            notes = rules.clean_notes(
-                [rules.Note(n["from"], n["to"], n["title"], n["body"]) for n in data["notes"]], first, last
-            )
-            needed = rules.notes_needed(last - first + 1)
-            if len(notes) < needed:
-                raise ValueError(f"{first}~{last}줄 안에서 겹치지 않는 notes가 {needed}개 이상이어야 함")
-            code = rules.CodeBlock(candidate.path, first, snippets.excerpt(text, first, last), notes)
-            return rules.MapNode(
-                id=step.id, name=step.name, tech=data["tech"], summary=data["summary"], pitch=data["pitch"],
-                pos=rules.Position(50, 50), why=rules.Why(**data["why"]), code=code,
-            )
-
-        header = snippets.numbered(text, 1, min(20, start - 1)) if start > 1 else ""
-        prompt = (
-            f"파일: {candidate.path}\n단계 이름: {step.name}\n"
-            + (f"\n## 파일 앞부분 (참고용)\n{header}\n" if header else "")
-            + f"\n## 설명할 코드 ({start}~{end}줄)\n{snippets.numbered(text, start, end)}"
-        )
-        try:
-            return await self._ask("explain", prompts.LEAF_SYSTEM, prompt, prompts.LEAF_SCHEMA, "medium", parse)
-        except LlmFailed:  # 한 단계가 실패해도 나머지 지도는 만든다
-            logger.warning("explain failed")
-            return None
+    # 데이터 흐름
 
     async def _feature(
-        self, feature: _Feature, steps: list[_Step], explained: Mapping[str, rules.MapNode], links: tuple[Link, ...]
-    ) -> rules.MapNode:
-        confirmed = {(l.source, l.target) for l in links}
-        children = tuple(
-            replace(explained[s.candidate.id], id=s.id, name=s.name, pos=pos)
-            for s, pos in zip(steps, rules.grid(len(steps)))
+        self, feature: _Feature, outline: Outline, found: tuple[Candidate, ...], links: tuple[Link, ...],
+        texts: Mapping[str, str],
+    ) -> rules.MapNode | None:
+        bundle = neighbourhood(feature.starts, outline, found, links, texts, TRACE_CHARS)
+        inside = {c.id for c in bundle}
+        wiring = "\n".join(
+            f"{l.source} → {l.target} ({l.kind})" for l in links if l.source in inside and l.target in inside
         )
-        edges = tuple(
-            rules.Edge(a.id, b.id, a.passes, guessed=(a.candidate.id, b.candidate.id) not in confirmed)
-            for a, b in zip(steps, steps[1:])
+        code = "\n\n".join(
+            f"### {c.id} {c.path} ({c.name})\n{snippets.numbered(texts[c.path], c.start_line, c.end_line)}" for c in bundle
         )
-
-        def parse(data: dict[str, Any]) -> rules.MapNode:
-            return rules.MapNode(
-                id=feature.id, name=feature.name, tech=data["tech"], summary=data["summary"], pitch=data["pitch"],
-                pos=rules.Position(50, 50), why=rules.Why(**data["why"]), children=children, edges=edges, flow=True,
+        prompt = (
+            f"기능 이름: {feature.name}\n데이터가 들어오는 조각: {', '.join(feature.starts)}\n\n"
+            f"## 코드에서 확인한 호출 (부르는 쪽 → 불리는 쪽)\n{wiring}\n\n## 코드 조각\n{code}"
+        )
+        try:
+            # 실측: low 40~73초, medium 56~149초, high는 150초 제한을 자주 넘김. 재시도만 medium으로 올린다
+            children, segments, edges = await self._ask(
+                "trace", prompts.TRACE_SYSTEM, prompt, prompts.TRACE_SCHEMA, "low",
+                lambda data: _flow(data, bundle, links, texts), again="medium",
             )
+            described = "\n".join(
+                f"- {c.name}: {c.summary}" + (f" (갈림길: {'; '.join(c.io.branches)})" if c.io.branches else "")
+                for c in children
+            )
+            talk = await self._talk(
+                "explain", prompts.FEATURE_SYSTEM, f"기능 이름: {feature.name}\n\n## 코드에서 확인한 단계\n{described}"
+            )
+        except LlmFailed as error:  # 한 기능이 실패해도 나머지 지도는 만든다
+            logger.warning("feature failed: %s", error)  # 우리가 만든 안내 문장이라 코드가 섞이지 않는다
+            return None
+        return rules.MapNode(
+            id=feature.id, name=feature.name, tech=talk["tech"], summary=talk["summary"],
+            pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]), pos=rules.Position(50, 50),
+            why=rules.Why(**talk["why"]), children=children, edges=edges, segments=segments, flow=True,
+        )
 
-        prompt = f"기능 이름: {feature.name}\n\n" + "\n\n".join(_described(child) for child in children)
-        return await self._ask("explain", prompts.FEATURE_SYSTEM, prompt, prompts.FEATURE_SCHEMA, "medium", parse)
+    async def _talk(self, feature: str, system: str, prompt: str) -> dict[str, Any]:
+        """말로 하는 설명. 코드 이름이 섞이면 한 번 다시 만든다."""
+        attempts = 0
+
+        def parse(data: dict[str, Any]) -> dict[str, Any]:
+            nonlocal attempts
+            attempts += 1
+            rules.Why(**data["why"])
+            if not data["flow"]:
+                raise ValueError("flow가 비어 있음")
+            mixed = rules.code_names(" ".join([data["definition"], *data["flow"]]))
+            if mixed and attempts == 1:  # 두 번째는 받아들인다
+                raise ValueError(f"말하는 설명에 코드 이름을 쓰지 않는다: {', '.join(mixed[:5])}")
+            return data
+
+        return await self._ask(feature, system, prompt, prompts.TALK_SCHEMA, "medium", parse, again="medium")
 
     async def _architecture(self, context: str) -> rules.Architecture | None:
         def parse(data: dict[str, Any]) -> rules.Architecture:
@@ -275,27 +256,87 @@ class MapBuilder:
 
     async def _root(self, name: str, texts: Mapping[str, str], features: list[rules.MapNode]) -> rules.MapNode:
         features = [replace(feature, pos=pos) for feature, pos in zip(features, rules.grid(len(features)))]
-
-        def parse(data: dict[str, Any]) -> rules.MapNode:
-            return rules.MapNode(
-                id="root", name=name, tech=data["tech"], summary=data["summary"],
-                pitch=f"{data['pitch'].strip()} {rules.INTRO_BLANK}", pos=rules.Position(50, 50),
-                why=rules.Why(**data["why"]), children=tuple(features),
-            )
-
         readme = sorted(
             (p for p in texts if languages.is_readme(PurePosixPath(p))), key=lambda p: (p.count("/"), p)
         )
         prompt = (
             f"저장소 이름: {name}\n\n## README 앞부분\n{texts[readme[0]][:README_CHARS] if readme else '(없음)'}\n\n"
-            + "\n\n".join(_described(feature) for feature in features)
+            + "\n\n".join(f"## {f.name}\n기술: {f.tech}\n{f.summary}\n{f.pitch}" for f in features)
         )
-        return await self._ask("intro", prompts.ROOT_SYSTEM, prompt, prompts.ROOT_SCHEMA, "medium", parse)
+        talk = await self._talk("intro", prompts.ROOT_SYSTEM, prompt)
+        return rules.MapNode(
+            id="root", name=name, tech=talk["tech"], summary=talk["summary"],
+            pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]) + f"\n\n{rules.INTRO_BLANK}",
+            pos=rules.Position(50, 50), why=rules.Why(**talk["why"]), children=tuple(features),
+        )
 
 
-def _described(node: rules.MapNode) -> str:
-    path = f" ({node.code.path})" if node.code else ""
-    text = f"## {node.name}{path}\n기술: {node.tech}\n{node.summary}\n{node.pitch}"
-    if node.children:
-        text += "\n단계: " + ", ".join(f"{c.name}({c.summary})" for c in node.children)
-    return text
+def _flow(
+    data: dict[str, Any], bundle: tuple[Candidate, ...], links: tuple[Link, ...], texts: Mapping[str, str]
+) -> tuple[tuple[rules.MapNode, ...], tuple[rules.Segment, ...], tuple[rules.Edge, ...]]:
+    """추적 결과를 단계, 구간, 연결로 바꾼다. 보낸 조각과 그 안의 줄만 받아들인다."""
+    names = {c.id: c.name for c in bundle}
+    by_id = {c.id: c for c in bundle}
+
+    def readable(text: str) -> str:  # 설명에 남은 조각 번호는 함수 이름으로
+        return re.sub(r"(?<![A-Za-z0-9_])u\d+(?![A-Za-z0-9_])", lambda m: names.get(m.group(0), m.group(0)), text)
+
+    steps: list[tuple[rules.MapNode, str, bool]] = []  # 노드, 조각 번호, 실패 길
+    segments: list[rules.Segment] = []
+    used: set[str] = set()
+    # 실패 길은 성공 길 뒤에 둔다
+    unknown = without_lines = 0  # 버린 단계: 보내지 않은 조각, 맞는 줄이 없는 조각
+    for segment in sorted(data["segments"], key=lambda g: bool(g["failure"])):
+        ids = []
+        for raw in segment["steps"]:
+            # 'u12 login' 처럼 번호에 다른 말을 붙여도 번호만 읽는다
+            number = re.search(r"u\d+", raw["unit"])
+            unit = by_id.get(number.group(0)) if number else None
+            if unit is None:
+                unknown += 1
+                continue
+            failed = bool(segment["failure"])
+            if sum(f == failed for _, _, f in steps) >= (rules.HARD_FAILURE_STEPS if failed else rules.HARD_STEPS):
+                continue
+            notes = [
+                rules.Note(
+                    n["from"], n["to"], f"{_KINDS.get(n['kind'], '처리')}: {readable(n['title'])}", readable(n["body"])
+                )
+                for n in raw["lines"]
+            ]
+            first, last = rules.shown_range(unit.start_line, unit.end_line, notes)
+            notes = rules.clean_notes(notes, first, last)
+            if not notes:
+                without_lines += 1
+                continue
+            node_id = rules.node_id(f"s{len(steps) + 1}", "step", used)
+            does = readable(raw["does"])
+            node = rules.MapNode(
+                id=node_id, name=readable(raw["name"]), tech=unit.path.rsplit("/", 1)[-1], summary=does, pitch=does,
+                pos=rules.Position(50, 50),
+                code=rules.CodeBlock(unit.path, first, snippets.excerpt(texts[unit.path], first, last), notes),
+                io=rules.Io(
+                    readable(raw["receives"]), readable(raw["passes"]),
+                    tuple(readable(b) for b in raw["branches"]),
+                ),
+            )
+            steps.append((node, unit.id, bool(segment["failure"])))
+            ids.append(node_id)
+        if ids:
+            segments.append(rules.Segment(
+                readable(segment["from"]), readable(segment["to"]), tuple(ids), bool(segment["failure"])
+            ))
+    if not steps:
+        raise ValueError(
+            "보낸 코드 조각의 번호와 그 안의 줄 번호를 쓴 단계가 없음 "
+            f"(없는 조각 번호 {unknown}개, 줄 번호가 조각 밖인 단계 {without_lines}개)"
+        )
+    children = tuple(replace(node, pos=pos) for (node, _, _), pos in zip(steps, rules.grid(len(steps))))
+    # 확인한 연결: 같은 조각, 부르는 방향, 부른 곳으로 돌아오는 방향. 성공 길과 실패 길은 잇지 않는다
+    joined = {(l.source, l.target) for l in links}
+    edges = tuple(
+        rules.Edge(a.id, b.id, a.io.passes, guessed=not (x == y or (x, y) in joined or (y, x) in joined))
+        for (a, x, failed_a), (b, y, failed_b) in zip(steps, steps[1:])
+        if failed_a == failed_b
+    )
+    return children, tuple(segments), edges

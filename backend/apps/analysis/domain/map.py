@@ -5,10 +5,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
 MAX_FEATURES = 5  # 기능 수
-MAX_STEPS = 5  # 기능 하나의 실행 단계 수
+MAX_STEPS = 10  # 지시문에 적는 성공 길의 단계 수
+MAX_FAILURE_STEPS = 3  # 지시문에 적는 실패 길의 단계 수
+HARD_STEPS = 14  # 성공 길에서 받아들이는 상한. 지시보다 길게 답해도 끝(화면 이동)이 잘리지 않게
+HARD_FAILURE_STEPS = 4  # 실패 길은 따로 세어 성공 길이 길어도 잘리지 않게
 MAX_PARTS = 6  # 전체 구조의 부품 수
 MAX_CODE_LINES = 80
-MIN_NOTES = 3
 MAX_NOTES = 5
 # 코드로 알 수 없는 동기와 역할은 지어내지 않고 본인이 채우게 둔다
 INTRO_BLANK = "만든 이유는 [직접 채우기]이고, 제가 맡은 역할은 [직접 채우기]입니다."
@@ -74,6 +76,23 @@ class CodeBlock:
 
 
 @dataclass(frozen=True)
+class Segment:
+    """데이터가 한 번 출발해 도착할 때까지."""
+
+    source: str
+    target: str
+    steps: tuple[str, ...]  # 하위 노드 id
+    failure: bool = False  # 실패했을 때만 지나는 길
+
+
+@dataclass(frozen=True)
+class Io:
+    receives: str
+    passes: str
+    branches: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class MapNode:
     id: str
     name: str
@@ -87,6 +106,8 @@ class MapNode:
     code: CodeBlock | None = None
     flow: bool | None = None  # 하위 노드가 실행 순서인 기능
     architecture: Architecture | None = None  # 최상위 노드에만
+    segments: tuple[Segment, ...] | None = None  # 기능에만
+    io: Io | None = None  # 단계에만
     questions: tuple[()] = ()  # 질문은 A6에서 만든다
     inferred: bool = True  # 근거 검증(A5) 전의 설명은 모두 추정이다
 
@@ -124,13 +145,30 @@ def architecture(parts: Sequence[Part], links: Sequence[Link]) -> Architecture:
     return Architecture(tuple(sorted(kept, key=lambda p: p.layer)), joined)
 
 
-def window(start: int, end: int, show_from: int, show_to: int) -> tuple[int, int]:
-    """후보 범위 안에서 보여 줄 줄. 80줄 이하면 전부, 넘으면 모델이 고른 구간(잘못됐으면 앞 80줄)."""
+def shown_range(start: int, end: int, notes: Sequence[Note]) -> tuple[int, int]:
+    """보여 줄 줄. 80줄 이하면 전부, 넘으면 해설이 시작되는 곳 근처의 80줄."""
     if end - start + 1 <= MAX_CODE_LINES:
         return start, end
-    if start <= show_from <= show_to <= end:
-        return show_from, min(show_to, show_from + MAX_CODE_LINES - 1)
-    return start, start + MAX_CODE_LINES - 1
+    inside = [n.start for n in notes if start <= n.start <= end]
+    first = max(start, min(inside) - 3) if inside else start
+    return first, min(end, first + MAX_CODE_LINES - 1)
+
+
+_CODE_NAME = re.compile(
+    r"\b[\w-]+\.(?:py|tsx?|jsx?|java|kt|go|rb|php|rs|cs|vue|svelte)\b"  # 파일명
+    r"|\b[a-z]+(?:_[a-z0-9]+)+\b|\b[a-z]{2,}[A-Z]\w*\b|\b\w+\(\)"  # snake_case, camelCase, 호출
+)
+
+
+def code_names(text: str) -> tuple[str, ...]:
+    """말로 하는 설명에 섞인 파일명, 함수명, 변수명."""
+    return tuple(dict.fromkeys(_CODE_NAME.findall(text)))
+
+
+def spoken(definition: str, flow: Sequence[str], caution: str = "") -> str:
+    """면접에서 말하는 설명: 한 줄 정의, 흐름, 헷갈리기 쉬운 점."""
+    text = definition.strip() + "\n\n" + "\n".join(f"{i}. {line.strip()}" for i, line in enumerate(flow, 1))
+    return f"{text}\n\n헷갈리기 쉬운 점: {caution.strip()}" if caution.strip() else text
 
 
 def clean_notes(notes: Sequence[Note], first: int, last: int) -> tuple[Note, ...]:
@@ -142,7 +180,3 @@ def clean_notes(notes: Sequence[Note], first: int, last: int) -> tuple[Note, ...
         if inside and not overlaps and note.title.strip() and note.body.strip():
             kept.append(note)
     return tuple(kept[:MAX_NOTES])
-
-
-def notes_needed(lines: int) -> int:
-    return MIN_NOTES if lines >= 6 else 1

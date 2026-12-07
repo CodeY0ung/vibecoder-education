@@ -50,6 +50,10 @@ export type MapNode = {
   children?: MapNode[];
   edges?: Edge[];
   code?: CodeBlock;
+  /** 기능에서 데이터가 한 번 출발해 도착할 때까지의 묶음. steps는 하위 노드 id */
+  segments?: { from: string; to: string; steps: string[]; failure?: boolean }[];
+  /** 단계가 받고 넘기는 데이터와, 실패·예외로 갈라지는 곳 */
+  io?: { receives: string; passes: string; branches: string[] };
   /** 하위 노드가 실행 순서인 기능 */
   flow?: boolean;
   /** 최상위 노드에만 있다 */
