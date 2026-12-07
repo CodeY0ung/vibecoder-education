@@ -11,12 +11,15 @@ from apps.analysis.adapter.outbound.tree_sitter_parser import TreeSitterParser
 from apps.analysis.adapter.outbound.zip_extractor import ZipExtractor
 from apps.analysis.app.job_service import JobService
 from apps.analysis.app.llm_gateway import LlmGateway
+from apps.analysis.app.map_builder import MapBuilder
 from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import LlmClient
 from apps.analysis.domain.limits import Limits
 from core.config import get_settings
 
 DEFAULT_MODEL = "claude-haiku-5-5"
+# 헤드리스는 호출마다 claude 프로세스가 떠서 동시 호출을 줄인다
+CLI_PARALLEL = 4
 
 
 def build_llm_client() -> LlmClient:
@@ -32,7 +35,12 @@ def build_llm_client() -> LlmClient:
 @lru_cache(maxsize=1)
 def get_llm_gateway() -> LlmGateway:
     limits = Limits()
-    return LlmGateway(build_llm_client(), limits.llm_input_chars, limits.llm_parallel, limits.llm_seconds)
+    parallel = CLI_PARALLEL if get_settings().llm_provider == "claude-cli" else limits.llm_parallel
+    return LlmGateway(build_llm_client(), limits.llm_input_chars, parallel, limits.llm_seconds)
+
+
+def get_map_builder() -> MapBuilder:
+    return MapBuilder(get_llm_gateway())
 
 
 @lru_cache(maxsize=1)
