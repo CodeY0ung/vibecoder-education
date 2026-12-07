@@ -2,6 +2,7 @@
 import asyncio
 import re
 import zipfile
+from dataclasses import replace
 from threading import Event
 
 import pytest
@@ -95,6 +96,7 @@ class FakeLlm(LlmClient):
     def __init__(self, trace=trace_answer, talk=TALK, architecture=ARCHITECTURE, questions=question_answer):
         self.requests, self.trace, self.talk, self.architecture = [], trace, talk, architecture
         self.questions = questions
+        self.rejected: set[str] = set()  # 근거 판정에서 거부할 단계
 
     async def generate(self, request):
         self.requests.append(request)
@@ -108,6 +110,9 @@ class FakeLlm(LlmClient):
             data = self.architecture
         elif request.feature == "questions":
             data = self.questions(request.prompt)
+        elif request.feature == "verify":
+            ids = re.findall(r"^### (\S+)$", request.prompt, re.M)
+            data = {"results": [{"id": i, "supported": i not in self.rejected} for i in ids]}
         else:
             data = self.talk
         return LlmReply(data=data, input_tokens=10, output_tokens=5)
@@ -149,6 +154,92 @@ def test_fifteen_questions_and_six_interview_items(tmp_path):
     assert [(p.label, p.keywords) for p in interview[0].points] == [("핵심", ("rowlock", "잠금")), ("둘째", ("rowlock", "잠금"))]
 
 
+def built(tmp_path, client):
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    return asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+
+
+def test_supported_explanations_get_evidence_and_lose_the_guess_mark(tmp_path):
+    root, _ = built(tmp_path, FakeLlm())
+    data = MapNodeSchema.dump(root)
+    [feature] = data["children"]
+    for node in (data, feature, *feature["children"], *data["questions"], *feature["questions"]):
+        assert node["inferred"] is False and node["evidence"]
+    step = feature["children"][0]
+    lines = step["code"]["source"].count("\n")
+    assert step["evidence"] == [
+        {"path": step["code"]["path"], "startLine": step["code"]["startLine"],
+         "endLine": step["code"]["startLine"] + lines}
+    ]
+
+
+def test_one_rejected_step_leaves_the_feature_and_its_questions_as_guesses(tmp_path):
+    client = FakeLlm()
+    client.rejected = {"s2"}
+    root, _ = built(tmp_path, client)
+    data = MapNodeSchema.dump(root)
+    [feature] = data["children"]
+    assert [(c["inferred"], "evidence" in c) for c in feature["children"]] == [(False, True), (True, False), (False, True)]
+    for node in (data, feature, *data["questions"], *feature["questions"]):
+        assert node["inferred"] is True and "evidence" not in node
+    assert rules.violations(root, _) == []
+
+
+def test_explanation_naming_code_that_does_not_exist_is_not_sent_for_judging(tmp_path):
+    def invented(prompt):
+        answer = trace_answer(prompt)
+        for segment in answer["segments"]:
+            for raw in segment["steps"]:
+                raw["does"] = "ghost_function()을 부른다."
+        return answer
+
+    client = FakeLlm(trace=invented)
+    root, _ = built(tmp_path, client)
+    assert not [r for r in client.requests if r.feature == "verify"]
+    assert all(step.inferred and step.evidence is None for step in root.children[0].children)
+
+
+def broken_maps(root, interview):
+    feature = root.children[0]
+    step = feature.children[0]
+    question = feature.questions[0]
+
+    def with_feature(**changes):
+        return replace(root, children=(replace(feature, **changes),))
+
+    def with_step(**changes):
+        return with_feature(children=(replace(step, **changes), *feature.children[1:]))
+
+    note = step.code.notes[0]
+    yield "1", replace(root, id="top"), interview
+    yield "2", with_feature(segments=feature.segments[::-1]), interview
+    yield "3", with_feature(questions=(replace(question, id=root.questions[0].id), *feature.questions[1:])), interview
+    yield "4", with_step(io=None), interview
+    yield "4", replace(root, children=()), interview
+    yield "5", with_step(code=replace(step.code, notes=(note, note))), interview
+    yield "6", with_feature(questions=feature.questions[1:]), interview
+    yield "6", with_step(questions=(question,)), interview
+    yield "7", with_feature(edges=(rules.Edge("s1", "ghost", "x"),)), interview
+    yield "8", with_step(pos=rules.Position(5, 50)), interview
+    yield "9", with_step(evidence=None, inferred=False), interview
+    yield "면접", root, interview[:5]
+    yield "면접", root, (replace(interview[0], path=()), *interview[1:])
+    yield "면접", root, (replace(interview[0], points=interview[0].points[:1]), *interview[1:])
+    point = replace(interview[0].points[0], keywords=("Row Lock",))
+    yield "면접", root, (replace(interview[0], points=(point, point)), *interview[1:])
+
+
+def test_every_broken_condition_is_reported(tmp_path):
+    root, interview = built(tmp_path, FakeLlm())
+    assert rules.violations(root, interview) == []
+    for number, bad_root, bad_interview in broken_maps(root, interview):
+        found = rules.violations(bad_root, bad_interview)
+        assert any(message.startswith(number) for message in found), number
+
+
 def test_too_few_questions_are_asked_again_once_then_the_feature_is_dropped(tmp_path):
     client = FakeLlm(questions=lambda prompt: {"questions": []})
     with pytest.raises(LlmFailed):
@@ -184,7 +275,7 @@ def test_map_follows_the_api_conditions(tmp_path):
         assert "children" not in leaf and "flow" not in leaf
     assert [p["layer"] for p in data["architecture"]["parts"]] == [2, 3]
     assert data["architecture"]["links"] == [{"from": "api", "to": "db", "label": "SQL"}]
-    assert data["inferred"] is True
+    assert data["inferred"] is False
     assert not any("test_main" in r.prompt for r in client.requests if r.feature == "trace")
 
 

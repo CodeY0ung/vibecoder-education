@@ -15,6 +15,7 @@ MAX_NOTES = 5
 MAX_QUESTIONS = 15  # 지도 전체의 질문 수 (FR-10)
 INTERVIEW_ITEMS = 6  # 면접관 모드에서 묻는 질문 수
 MAX_KEYWORDS = 5
+PROVEN_SHARE = 0.8  # 아래 설명 중 이만큼이 확인되면 그것으로 만든 위의 설명도 확인된 것으로 본다
 # 코드로 알 수 없는 동기와 역할은 지어내지 않고 본인이 채우게 둔다
 INTRO_BLANK = "만든 이유는 [직접 채우기]이고, 제가 맡은 역할은 [직접 채우기]입니다."
 
@@ -96,13 +97,23 @@ class Io:
 
 
 @dataclass(frozen=True)
+class Evidence:
+    """설명의 근거가 되는 저장소의 파일과 줄."""
+
+    path: str
+    start_line: int
+    end_line: int
+
+
+@dataclass(frozen=True)
 class Question:
     id: str
     q: str
     weak: str  # 흔히 나오는 얕은 답변
     strong: str  # 현업자가 납득하는 답변
     follow_up: str | None = None
-    inferred: bool = True  # 근거 검증(A5) 전의 답변은 추정이다
+    evidence: tuple[Evidence, ...] | None = None
+    inferred: bool = True  # 근거가 확인되지 않은 답변은 추정이다
 
 
 @dataclass(frozen=True)
@@ -139,7 +150,8 @@ class MapNode:
     segments: tuple[Segment, ...] | None = None  # 기능에만
     io: Io | None = None  # 단계에만
     questions: tuple[Question, ...] = ()  # root와 기능에만
-    inferred: bool = True  # 근거 검증(A5) 전의 설명은 모두 추정이다
+    evidence: tuple[Evidence, ...] | None = None  # 확인된 근거. 없으면 inferred는 True다
+    inferred: bool = True
 
 
 def question_share(features: int) -> int:
@@ -226,3 +238,75 @@ def clean_notes(notes: Sequence[Note], first: int, last: int) -> tuple[Note, ...
         if inside and not overlaps and note.title.strip() and note.body.strip():
             kept.append(note)
     return tuple(kept[:MAX_NOTES])
+
+
+_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
+    """docs/specs/api.md의 지도 조건 9가지와 면접 항목 조건 중 어긴 것. 비어 있으면 화면에 그대로 쓸 수 있다."""
+    found: list[str] = []
+    features = root.children or ()
+    if root.id != "root":
+        found.append("1 맨 위 노드의 id가 root가 아님")
+    if not 1 <= len(features) <= MAX_FEATURES:
+        found.append("4 기능 수가 1~5개가 아님")
+    questions: dict[str, tuple[str, ...]] = {q.id: () for q in root.questions}
+    asked = len(root.questions)
+    if not root.questions:
+        found.append("6 root에 질문이 없음")
+    nodes = [root]
+    for feature in features:
+        nodes.append(feature)
+        steps = feature.children or ()
+        nodes.extend(steps)
+        ids = [step.id for step in steps]
+        if not feature.flow or not 1 <= len(steps) <= 18:
+            found.append(f"4 {feature.id}: 단계가 1~18개인 기능이 아님")
+        order = [step for segment in feature.segments or () for step in segment.steps]
+        failures = [segment.failure for segment in feature.segments or ()]
+        if order != ids or failures != sorted(failures):
+            found.append(f"2 {feature.id}: segments가 단계 순서와 다르거나 실패 길이 앞에 있음")
+        if any(edge.source not in ids or edge.target not in ids for edge in feature.edges or ()):
+            found.append(f"7 {feature.id}: 없는 단계를 잇는 연결")
+        if not feature.questions:
+            found.append(f"6 {feature.id}: 질문이 없음")
+        asked += len(feature.questions)
+        for question in feature.questions:
+            if question.id in questions:
+                found.append(f"3 질문 id가 겹침: {question.id}")
+            questions[question.id] = (feature.id,)
+        for step in steps:
+            if step.children:
+                found.append(f"2 {step.id}: 단계 아래에 노드가 있음")
+            if step.questions:
+                found.append(f"6 {step.id}: 단계에 질문이 있음")
+            code = step.code
+            if code is None or step.io is None:
+                found.append(f"4 {step.id}: 단계에 code나 io가 없음")
+                continue
+            last = code.start_line + code.source.count("\n")
+            spans = [(note.start, note.end) for note in code.notes]
+            inside = all(code.start_line <= a <= b <= last for a, b in spans)
+            apart = all(first[1] < second[0] for first, second in zip(spans, spans[1:]))
+            if not spans or not inside or not apart or last - code.start_line + 1 > MAX_CODE_LINES:
+                found.append(f"5 {step.id}: 줄 해설이 없거나 범위를 벗어나거나 겹침")
+    if asked != MAX_QUESTIONS:
+        found.append(f"6 질문이 {MAX_QUESTIONS}개가 아님")
+    for siblings in (features, *(feature.children or () for feature in features)):
+        names = [node.id for node in siblings]
+        if len(set(names)) != len(names) or not all(_ID.fullmatch(name) for name in names):
+            found.append("3 노드 id의 모양이 다르거나 형제끼리 겹침")
+    for node in nodes:
+        if not 15 <= node.pos.x <= 85 or not 15 <= node.pos.y <= 85:
+            found.append(f"8 {node.id}: pos가 15~85 밖")
+        for item in (node, *node.questions):
+            if not item.evidence and not item.inferred:
+                found.append(f"9 {item.id}: 근거 없는 설명에 추정 표시가 없음")
+    if len(interview) != INTERVIEW_ITEMS:
+        found.append(f"면접 항목이 {INTERVIEW_ITEMS}개가 아님")
+    for item in interview:
+        tidy = all(p.keywords and all(k == re.sub(r"\s+", "", k).lower() for k in p.keywords) for p in item.points)
+        if questions.get(item.question_id) != item.path or not 2 <= len(item.points) <= 3 or not tidy:
+            found.append(f"면접 항목 {item.question_id}: 질문 위치, 핵심 수, 낱말 중 맞지 않는 것이 있음")
+    return found

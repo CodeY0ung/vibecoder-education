@@ -70,7 +70,12 @@ class MapBuilder:
             if not built:
                 raise LlmFailed(_UNUSABLE)
             root, more = await self._root(name, texts, built, rules.INTERVIEW_ITEMS - len(items))
-            return replace(root, architecture=await blueprint), (*items, *more)
+            root, interview = replace(root, architecture=await blueprint), (*items, *more)
+            broken = rules.violations(root, interview)
+            if broken:  # 우리가 만든 검사 문장과 노드 id뿐이다
+                logger.error("map invalid: %s", "; ".join(broken[:5]))
+                raise LlmFailed(_UNUSABLE)
+            return root, interview
         finally:
             blueprint.cancel()  # 이미 끝났으면 아무 일도 없다
 
@@ -214,10 +219,18 @@ class MapBuilder:
             )
             about = f"기능 이름: {feature.name}\n\n## 코드에서 확인한 단계\n{described}"
             # 설명과 질문은 같은 단계 목록만 보므로 함께 부른다
-            talk, (questions, items) = await asyncio.gather(
+            talk, (questions, items), proven = await asyncio.gather(
                 self._talk("explain", prompts.FEATURE_SYSTEM, about),
                 self._questions(feature.id, (feature.id,), about, share, 1, ()),
+                self._verify(children, "\n".join(texts[path] for path in {c.path for c in bundle})),
             )
+            children = tuple(
+                replace(c, evidence=(_evidence(c),), inferred=False) if c.id in proven else c for c in children
+            )
+            # 기능의 설명과 질문은 단계 설명으로만 만들었다. 단계가 대부분 확인됐을 때만 확인된 것으로 본다
+            if len(proven) >= rules.PROVEN_SHARE * len(children):
+                grounds = tuple(dict.fromkeys(_evidence(c) for c in children if c.id in proven))
+                questions = tuple(replace(q, evidence=grounds, inferred=False) for q in questions)
         except LlmFailed as error:  # 한 기능이 실패해도 나머지 지도는 만든다
             logger.warning("feature failed: %s", error)  # 우리가 만든 안내 문장이라 코드가 섞이지 않는다
             return None
@@ -225,8 +238,31 @@ class MapBuilder:
             id=feature.id, name=feature.name, tech=talk["tech"], summary=talk["summary"],
             pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]), pos=rules.Position(50, 50),
             why=rules.Why(**talk["why"]), children=children, edges=edges, segments=segments, flow=True,
-            questions=questions,
+            questions=questions, evidence=questions[0].evidence, inferred=questions[0].inferred,
         ), items[0]
+
+    async def _verify(self, steps: tuple[rules.MapNode, ...], corpus: str) -> set[str]:
+        """근거가 확인된 단계의 id. 설명에 나온 이름이 코드에 있고(코드로 검사), 인용한 코드가 설명을 뒷받침해야 한다."""
+        named = [
+            step for step in steps
+            if all(name.removesuffix("()") in corpus for name in rules.code_names(step.summary))
+        ]
+        if not named:
+            return set()
+        prompt = "\n\n".join(
+            f"### {step.id}\n설명: {step.summary}\n코드 ({step.code.path}):\n"
+            + snippets.numbered(step.code.source, 1, rules.MAX_CODE_LINES)
+            for step in named if step.code
+        )
+        try:
+            reply = await self._gateway.generate(
+                LlmRequest("verify", prompts.VERIFY_SYSTEM, prompt, prompts.VERIFY_SCHEMA, "low")
+            )
+            judged = {r["id"]: r["supported"] is True for r in reply.data["results"]}
+        except (LlmFailed, KeyError, TypeError):  # 판정하지 못하면 모두 추정으로 둔다
+            logger.warning("verify failed")
+            return set()
+        return {step.id for step in named if judged.get(step.id)}
 
     async def _questions(
         self, node: str, path: tuple[str, ...], about: str, count: int, picks: int, made: tuple[str, ...]
@@ -318,11 +354,22 @@ class MapBuilder:
             self._talk("intro", prompts.ROOT_SYSTEM, prompt),
             self._questions("root", (), about, rules.MAX_QUESTIONS - len(made), picks, made),
         )
+        # 소개와 전체 질문은 기능 설명으로 만들었다. 기능이 대부분 확인됐을 때만 확인된 것으로 본다
+        proven = tuple(f.evidence[0] for f in features if f.evidence and not f.inferred)
+        grounds = proven if len(proven) >= rules.PROVEN_SHARE * len(features) else ()
+        questions = tuple(replace(q, evidence=grounds, inferred=False) for q in questions) if grounds else questions
         return rules.MapNode(
             id="root", name=name, tech=talk["tech"], summary=talk["summary"],
             pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]) + f"\n\n{rules.INTRO_BLANK}",
             pos=rules.Position(50, 50), why=rules.Why(**talk["why"]), children=tuple(features), questions=questions,
+            evidence=grounds or None, inferred=not grounds,
         ), items
+
+
+def _evidence(step: rules.MapNode) -> rules.Evidence:
+    assert step.code is not None  # 단계는 항상 코드를 가진다
+    code = step.code
+    return rules.Evidence(code.path, code.start_line, code.start_line + code.source.count("\n"))
 
 
 def _flow(

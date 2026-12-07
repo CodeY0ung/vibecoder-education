@@ -61,12 +61,19 @@ class NoteSchema(_Part):
     body: str
 
 
+class EvidenceSchema(_Part):
+    path: str
+    start_line: int
+    end_line: int
+
+
 class QuestionSchema(_Part):
     id: str
     q: str
     weak: str
     strong: str
     follow_up: str | None = None
+    evidence: list[EvidenceSchema] | None = None
     inferred: bool
 
 
@@ -119,6 +126,7 @@ class MapNodeSchema(_Part):
     segments: list[SegmentSchema] | None = None
     io: IoSchema | None = None
     questions: list[QuestionSchema]
+    evidence: list[EvidenceSchema] | None = None
     inferred: bool
 
     @classmethod

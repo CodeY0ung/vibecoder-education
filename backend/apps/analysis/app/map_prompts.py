@@ -109,6 +109,15 @@ QUESTION_SCHEMA = _object(
     questions=_array(_object(q=_TEXT, weak=_TEXT, strong=_TEXT, followUp=_TEXT, points=_array(_POINT)))
 )
 
+VERIFY_SYSTEM = (
+    f"너는 설명이 코드로 뒷받침되는지 판정한다. {_RULES}\n"
+    "- 항목마다 설명과 코드가 있다. 설명이 말하는 동작을 그 코드에서 직접 확인할 수 있으면 supported는 true다.\n"
+    "- 코드에 없는 동작을 말하거나, 다른 코드의 이야기이거나, 코드와 반대되면 false다. 확신이 없으면 false다.\n"
+    "- '이 코드에는 없다', '확인할 수 없다'처럼 모른다고 밝힌 부분은 틀린 것으로 보지 않는다.\n"
+    "- 모든 항목에 대해 id를 그대로 적어 답한다."
+)
+VERIFY_SCHEMA = _object(results=_array(_object(id=_TEXT, supported=_FLAG)))
+
 ARCHITECTURE_SYSTEM = (
     f"너는 저장소의 큰 구조를 부품과 연결로 정리한다. {_READER} {_RULES}\n"
     f"- parts는 실행될 때의 부품 2~{MAX_PARTS}개 (예: 화면, API 서버, 데이터베이스, 메일 서버, 외부 API). "
