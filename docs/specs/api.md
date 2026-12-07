@@ -20,6 +20,7 @@
 | `POST /api/analyses` | AI | `analysis` | 1차 | 예정 |
 | `POST /api/analyses/upload` | AI | `analysis` | 1차 | 예정 |
 | `GET /api/analyses/{id}` | AI | `analysis` | 1차 | 예정 |
+| `DELETE /api/analyses/{id}` | AI | `analysis` | 1차 | 예정 |
 | `POST /api/ask` | AI | `rag` | 1차 | 예정 |
 | `POST /api/interview/evaluate` | AI | `interview` | 1차 | 예정 |
 | `POST /api/bug-reports` | 백엔드 | `accounts` | 2차 | 초안 |
@@ -94,6 +95,7 @@ def get_current_user() -> CurrentUser | None   # FastAPI 의존성, 로그인 �
 | 401 / 404 | `POST /api/projects`와 같음 |
 | 413 | 저장소가 크기 한도를 넘음 |
 | 429 | 요청 한도 초과 또는 대기열이 가득 참 |
+| 502 | GitHub 확인에 실패 |
 
 ## POST /api/analyses/upload (FR-01)
 
@@ -157,6 +159,12 @@ type Analysis = {
   interview: InterviewItem[];
 };
 ```
+
+## DELETE /api/analyses/{id} (FR-23)
+
+분석을 취소합니다. 대기 중이거나 실행 중인 작업을 멈추고, 서버의 작업 폴더와 결과를 지웁니다. 끝난 작업의 결과를 지울 때도 씁니다.
+
+성공 204. 서버가 모르는 id는 404이며, 취소한 뒤의 `GET`도 404입니다.
 
 ## 지도 형식: MapNode
 
