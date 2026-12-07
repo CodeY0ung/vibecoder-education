@@ -1,0 +1,32 @@
+import type { MapNode } from "./types";
+
+// 분석 서버를 연결하기 전에, 생성한 결과 파일을 지도에서 확인하기 위한 개발용 기능이다.
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
+const hasStrings = (o: Record<string, unknown>, ...keys: string[]) => keys.every((k) => typeof o[k] === "string");
+
+function isNode(v: unknown, depth: number): v is MapNode {
+  if (!isObject(v) || depth > 2 || !hasStrings(v, "id", "name", "tech", "summary", "pitch")) return false;
+  if (!Array.isArray(v.questions) || !v.questions.every((q) => isObject(q) && hasStrings(q, "id", "q", "weak", "strong"))) return false;
+  if (v.edges !== undefined && !(Array.isArray(v.edges) && v.edges.every((e) => isObject(e) && hasStrings(e, "from", "to", "label")))) return false;
+  if (v.code !== undefined) {
+    const c = v.code;
+    if (!isObject(c) || !hasStrings(c, "path", "source") || typeof c.startLine !== "number") return false;
+    // 코드 화면은 줄 해설이 하나 이상 있어야 한다
+    if (!Array.isArray(c.notes) || !c.notes.length) return false;
+    if (!c.notes.every((n) => isObject(n) && hasStrings(n, "title", "body") && typeof n.from === "number" && typeof n.to === "number")) return false;
+  }
+  return v.children === undefined || (Array.isArray(v.children) && v.children.every((c) => isNode(c, depth + 1)));
+}
+
+/** 분석 결과(Analysis) JSON에서 지도를 꺼낸다. 형식이 다르면 이유를 담아 던진다. */
+export function parseResult(text: string): MapNode {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("JSON 파일이 아니에요.");
+  }
+  if (!isObject(data) || !isNode(data.map, 0) || data.map.id !== "root") throw new Error("분석 결과 형식이 아니에요.");
+  return data.map;
+}

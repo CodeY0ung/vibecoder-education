@@ -3,6 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { replayTour } from "../tour/Tour";
 import type { User } from "../account/Login";
+import { parseResult } from "@/lib/loadResult";
+import type { MapNode } from "@/lib/types";
+
+const DEV = process.env.NODE_ENV !== "production";
+const RESULT_LIMIT = 20 * 1024 * 1024;
 
 const STEPS = [
   "파일 구조 읽는 중",
@@ -25,7 +30,8 @@ const AGREED_KEY = "vibeon-llm-agreed";
 export const DRAFT_KEY = "vibeon-draft";
 const LAYERS = ["전체 구조", "영역", "기능과 코드"];
 
-export function Start({ onDone, user }: { onDone: () => void; user: User | null }) {
+export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (map: MapNode) => void; user: User | null }) {
+  const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("github");
   const [url, setUrl] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -127,6 +133,19 @@ export function Start({ onDone, user }: { onDone: () => void; user: User | null 
     setError("");
     // shortcut: 폴더를 zip으로 묶어 보내는 건 분석 API가 생기면 붙인다(fflate 등)
     setPicked({ name, size, count: files.length });
+  }
+
+  async function loadFile(file: File | undefined) {
+    if (!file) return;
+    if (file.size > RESULT_LIMIT) {
+      setLoadError("결과 파일은 20MB까지 열 수 있어요.");
+      return;
+    }
+    try {
+      onLoad(parseResult(await file.text()));
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : "파일을 읽지 못했어요.");
+    }
   }
 
   function submit(e: React.FormEvent) {
@@ -263,6 +282,15 @@ export function Start({ onDone, user }: { onDone: () => void; user: User | null 
             <button className="link tour-link" onClick={replayTour}>
               튜토리얼 보기
             </button>
+            {DEV && (
+              <div className="row">
+                <label className="pick">
+                  분석 결과 파일 불러오기 (개발용)
+                  <input type="file" accept=".json,application/json" onChange={(e) => loadFile(e.target.files?.[0])} />
+                </label>
+                {loadError && <p className="error" role="alert">{loadError}</p>}
+              </div>
+            )}
             <p className="notice">
               분석 서버를 연결하기 전이라, 어떤 프로젝트를 넣어도 예시 프로젝트 “모여봐”가 열립니다. 결과는 탭을 닫으면
               사라지니 PDF로 저장해 두세요.

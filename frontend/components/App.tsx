@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { allNodes, trail } from "@/lib/mock/data";
+import { allNodes, isExample, openProject, trail } from "@/lib/mock/data";
 import { Start } from "./start/Start";
 import { Diagram } from "./map/Diagram";
 import { CodeView } from "./map/CodeView";
@@ -17,7 +17,7 @@ import { Erd } from "./map/Erd";
 import { Flow } from "./map/Flow";
 import { erd, flows } from "@/lib/mock/diagrams";
 import type { Step } from "@/lib/mock/answers";
-import type { CodeNote } from "@/lib/types";
+import type { CodeNote, MapNode } from "@/lib/types";
 
 const KEY = "vibe-known";
 const LEVELS = ["전체 구조", "영역", "기능과 코드"];
@@ -65,11 +65,22 @@ export function App() {
   const go = useCallback((path: string[]) => {
     window.location.hash = mapHash(path);
   }, []);
-  const start = useCallback(() => go([]), [go]);
+  const start = useCallback(() => {
+    openProject(null);
+    go([]);
+  }, [go]);
+  const load = useCallback((map: MapNode) => {
+    openProject(map);
+    setInterviewed(false);
+    go([]);
+  }, [go]);
 
-  const [, view, ...ids] = hash.split("/");
-  if (view === "login") return <Login onLogin={(u) => { setUser(u); window.location.hash = "#/"; }} />;
-  if (!["map", "summary", "interview", "erd", "flow"].includes(view)) return <Start onDone={start} user={user} />;
+  const [, route, ...ids] = hash.split("/");
+  if (route === "login") return <Login onLogin={(u) => { setUser(u); window.location.hash = "#/"; }} />;
+  if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} />;
+  // 면접, ERD, 흐름, 질문 도우미, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
+  const example = isExample();
+  const view = example || route === "summary" ? route : "map";
   const interviewing = view === "interview";
 
   const nodes = trail(view === "map" ? ids : []);
@@ -79,7 +90,7 @@ export function App() {
   const ids15 = allNodes().flatMap((n) => n.node.questions.map((q) => q.id));
   const total = ids15.length;
   const ready = ids15.filter((id) => known.has(id)).length;
-  const showTabs = (view === "map" && depth === 0) || view === "erd" || view === "flow";
+  const showTabs = example && ((view === "map" && depth === 0) || view === "erd" || view === "flow");
   const tabs = showTabs && (
     <nav className="view-tabs" aria-label="그림 바꾸기">
       <a href={mapHash([])} aria-current={view === "map" ? "page" : undefined}>구조</a>
@@ -97,10 +108,10 @@ export function App() {
         <a className="brand" href="#">바이브온</a>
         <nav>
           <a href={mapHash([])} aria-current={view === "map" || view === "erd" || view === "flow" ? "page" : undefined}>지도</a>
-          <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>
+          {example && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
           <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 전 요약</a>
         </nav>
-        <button className="replay-tour" onClick={replayTour}>튜토리얼</button>
+        {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
         <span className="score">
           {total}개 중 <b>{ready}</b>개 준비됨
         </span>
@@ -110,7 +121,7 @@ export function App() {
         {user ? <UserMenu user={user} onLogout={() => setUser(null)} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
 
-      {(interviewed || interviewing) && (
+      {example && (interviewed || interviewing) && (
         <div hidden={!interviewing}>
           <Interview active={interviewing} go={go} />
         </div>
@@ -187,13 +198,13 @@ export function App() {
               )}
             </section>
 
-            <Questions items={node.questions} known={known} toggle={toggle} />
+            {node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />}
           </main>
         </div>
       )}
 
       {/* 면접 중에는 답이 보이지 않도록 질문 도우미를 숨긴다. */}
-      {!interviewing && <Assistant open={asking} setOpen={setAsking} context={context} onStep={setStep} />}
+      {example && !interviewing && <Assistant open={asking} setOpen={setAsking} context={context} onStep={setStep} />}
     </div>
   );
 }
