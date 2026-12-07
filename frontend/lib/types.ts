@@ -28,7 +28,14 @@ export type CodeBlock = {
   notes: CodeNote[];
 };
 
-export type Edge = { from: string; to: string; label: string };
+// guessed: 코드에서 직접 호출을 확인하지 못한 연결
+export type Edge = { from: string; to: string; label: string; guessed?: boolean };
+
+/** 첫 화면의 큰 구조. layer는 1 화면, 2 서버, 3 저장소와 외부 서비스 */
+export type Architecture = {
+  parts: { id: string; layer: number; name: string; tech: string; summary: string }[];
+  links: { from: string; to: string; label: string }[];
+};
 
 export type MapNode = {
   id: string;
@@ -43,6 +50,10 @@ export type MapNode = {
   children?: MapNode[];
   edges?: Edge[];
   code?: CodeBlock;
+  /** 하위 노드가 실행 순서인 기능 */
+  flow?: boolean;
+  /** 최상위 노드에만 있다 */
+  architecture?: Architecture;
   questions: Question[];
   evidence?: Evidence[];
   inferred?: boolean;

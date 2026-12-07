@@ -5,6 +5,8 @@ import { allNodes, isExample, openProject, trail } from "@/lib/mock/data";
 import { Start } from "./start/Start";
 import { Diagram } from "./map/Diagram";
 import { CodeView } from "./map/CodeView";
+import { FlowCode } from "./map/FlowCode";
+import { Overview } from "./map/Overview";
 import { Questions } from "./map/Questions";
 import { Summary } from "./summary/Summary";
 import { Assistant } from "./assistant/Assistant";
@@ -21,6 +23,8 @@ import type { CodeNote, MapNode } from "@/lib/types";
 
 const KEY = "vibe-known";
 const LEVELS = ["전체 구조", "영역", "기능과 코드"];
+// 기능 흐름 지도는 두 단계다. 코드 단계는 기능 화면 안에서 넘긴다
+const FLOW_LEVELS = ["전체 구조", "기능 흐름"];
 
 const mapHash = (path: string[]) => "#/map" + (path.length ? "/" + path.join("/") : "");
 
@@ -83,7 +87,9 @@ export function App() {
   const view = example || route === "summary" ? route : "map";
   const interviewing = view === "interview";
 
-  const nodes = trail(view === "map" ? ids : []);
+  const found = trail(view === "map" ? ids : []);
+  const flowMap = !!found[0].children?.some((c) => c.flow);
+  const nodes = flowMap ? found.slice(0, 2) : found;
   const node = nodes[nodes.length - 1];
   const path = nodes.slice(1).map((n) => n.id);
   const depth = path.length;
@@ -144,7 +150,7 @@ export function App() {
         <div className="layout">
           <aside className="gauge" aria-label="현재 깊이">
             <ol>
-              {LEVELS.map((label, i) => (
+              {(flowMap ? FLOW_LEVELS : LEVELS).map((label, i) => (
                 <li key={label} data-state={i === depth ? "now" : i < depth ? "past" : "below"}>
                   {i < depth ? (
                     <a href={mapHash(path.slice(0, i))}>
@@ -175,7 +181,9 @@ export function App() {
               <p>{node.summary}</p>
             </div>
 
-            {node.children && (
+            {flowMap && depth === 0 && <Overview node={node} onOpen={(id) => go([id])} />}
+            {node.flow && <FlowCode feature={node} initial={found[2]?.id} onSelect={setPicked} />}
+            {!flowMap && node.children && (
               <>
                 <p className="hint">블록을 누르면 한 단계 더 들어갑니다.</p>
                 <Diagram node={node} known={known} focus={focus?.block} onOpen={(id) => go([...path, id])} />
@@ -184,7 +192,7 @@ export function App() {
             {node.code && <CodeView code={node.code} focus={focus?.lines} onSelect={setPicked} />}
 
             <section className="explain" data-spot={focus?.spot === "explain"}>
-              <h2>이렇게 설명하세요</h2>
+              <h2>{node.flow ? "이 기능을 이렇게 설명하세요" : "이렇게 설명하세요"}</h2>
               <p className="pitch">{node.pitch}</p>
               {node.why && (
                 <dl>

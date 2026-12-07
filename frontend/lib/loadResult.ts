@@ -5,6 +5,8 @@ import type { MapNode } from "./types";
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 const hasStrings = (o: Record<string, unknown>, ...keys: string[]) => keys.every((k) => typeof o[k] === "string");
 
+const isList = (v: unknown, ...keys: string[]) => Array.isArray(v) && v.every((x) => isObject(x) && hasStrings(x, ...keys));
+
 function isNode(v: unknown, depth: number): v is MapNode {
   if (!isObject(v) || depth > 2 || !hasStrings(v, "id", "name", "tech", "summary", "pitch")) return false;
   if (!Array.isArray(v.questions) || !v.questions.every((q) => isObject(q) && hasStrings(q, "id", "q", "weak", "strong"))) return false;
@@ -16,6 +18,8 @@ function isNode(v: unknown, depth: number): v is MapNode {
     if (!Array.isArray(c.notes) || !c.notes.length) return false;
     if (!c.notes.every((n) => isObject(n) && hasStrings(n, "title", "body") && typeof n.from === "number" && typeof n.to === "number")) return false;
   }
+  const a = v.architecture;
+  if (a !== undefined && !(isObject(a) && isList(a.parts, "id", "name", "tech", "summary") && isList(a.links, "from", "to", "label"))) return false;
   return v.children === undefined || (Array.isArray(v.children) && v.children.every((c) => isNode(c, depth + 1)));
 }
 
