@@ -68,6 +68,10 @@ class Reply:
     status: Status
     answer: Answer | None = None
     matched_question_id: str | None = None
+    topic: str = "other"  # 사용 지표용 질문 주제. 응답에는 넣지 않는다
+
+
+TOPICS = ("concept", "location", "flow", "interview", "other")
 
 
 def check_size(question: str, sources: Sequence[Source]) -> None:

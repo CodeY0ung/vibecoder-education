@@ -19,11 +19,13 @@ import { Erd } from "./map/Erd";
 import { Flow } from "./map/Flow";
 import { erd, flows } from "@/lib/mock/diagrams";
 import type { Step } from "@/lib/mock/answers";
-import type { CodeNote, InterviewItem, MapNode, Me, Source } from "@/lib/types";
+import type { CodeNote, Consent, InterviewItem, MapNode, Me, Source } from "@/lib/types";
 import type { Result } from "@/lib/loadResult";
 import { api } from "@/lib/api";
 import { track } from "@/lib/track";
 import { Admin } from "./admin/Admin";
+import { Privacy } from "./account/Privacy";
+import { PENDING_CONSENT } from "./account/Login";
 
 const KEY = "vibe-known";
 const LEVELS = ["전체 구조", "영역", "기능과 코드"];
@@ -61,6 +63,9 @@ export function App() {
   // 실제 분석 결과의 면접 항목. 예시 프로젝트를 볼 때는 쓰지 않는다
   const [interview, setInterview] = useState<InterviewItem[]>([]);
   const [loginFailed, setLoginFailed] = useState(false);
+  // 선택 동의와, 지금 연 프로젝트의 질문·답변을 보관해도 되는지
+  const [consent, setConsent] = useState<Consent>({ keepText: false, training: false });
+  const [store, setStore] = useState(false);
   useEffect(() => {
     if (hash === "#/interview") setInterviewed(true);
   }, [hash]);
@@ -77,6 +82,9 @@ export function App() {
     } catch {
       /* 저장된 값이 깨졌으면 빈 상태로 시작 */
     }
+    // 사용 지표: 다시 온 브라우저인지만 센다
+    track("visit", { returning: localStorage.getItem("vibeon-visited") === "1" });
+    localStorage.setItem("vibeon-visited", "1");
     // 로그인에 실패하면 서버가 ?loginError=1을 붙여 돌려보낸다
     if (new URLSearchParams(window.location.search).has("loginError")) {
       setLoginFailed(true);
@@ -85,7 +93,16 @@ export function App() {
     }
     // 세션 쿠키가 있으면 로그인된 상태다. 401이면 손님으로 둔다
     api<Me>("/api/me")
-      .then((me) => setUser({ nickname: me.name, provider: me.provider, admin: me.admin }))
+      .then((me) => {
+        setUser({ nickname: me.name, provider: me.provider, admin: me.admin });
+        // 가입할 때 고른 선택 동의를 로그인이 끝난 뒤에 저장한다
+        const pending = sessionStorage.getItem(PENDING_CONSENT);
+        sessionStorage.removeItem(PENDING_CONSENT);
+        return pending
+          ? api<Consent>("/api/me/consent", { method: "PUT", body: pending })
+          : api<Consent>("/api/me/consent");
+      })
+      .then(setConsent)
       .catch(() => {});
     return () => window.removeEventListener("hashchange", sync);
   }, []);
@@ -121,7 +138,8 @@ export function App() {
     track("example_open", {});
     go([]);
   }, [go]);
-  const load = useCallback(({ map, interview }: Result) => {
+  const load = useCallback(({ map, interview, shareable }: Result, keep = false) => {
+    setStore(keep && shareable);
     openProject(map);
     setInterview(interview);
     setInterviewed(false);
@@ -131,7 +149,8 @@ export function App() {
   const [, route, ...ids] = hash.split("/");
   if (route === "login") return <Login failed={loginFailed} />;
   if (route === "admin") return <Admin user={user} />;
-  if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} />;
+  if (route === "privacy") return <Privacy />;
+  if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} canKeep={consent.keepText} />;
   // ERD, 흐름, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
   const example = isExample();
   // 면접관 모드는 예시이거나, 분석 결과에 면접 항목이 있을 때 연다
@@ -171,6 +190,7 @@ export function App() {
             : [...(current ? [current] : []), ...steps.filter((c) => c !== current)]
         ),
         hints: [...node.questions.slice(0, 2).map((q) => q.q), "실패하면 사용자에게 무엇이 보여?"],
+        store: store && consent.keepText,
       };
   const sourcesFor = (where: string[]) => sourcesOf(where.length ? trail(where).at(-1)?.children ?? [] : []);
 
@@ -190,12 +210,12 @@ export function App() {
         {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
         <BugReport />
-        {user ? <UserMenu user={user} onLogout={logout} onLeave={leave} /> : <a className="head-login" href="#/login">로그인</a>}
+        {user ? <UserMenu user={user} onLogout={logout} onLeave={leave} consent={consent} onConsent={setConsent} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
 
       {canInterview && (interviewed || interviewing) && (
         <div hidden={!interviewing}>
-          <Interview active={interviewing} go={go} real={example ? null : interview} sourcesFor={sourcesFor} />
+          <Interview active={interviewing} go={go} real={example ? null : interview} sourcesFor={sourcesFor} store={store && consent.keepText} />
         </div>
       )}
 

@@ -3,6 +3,11 @@
 import { useEffect, useState } from "react";
 import { DRAFT_KEY } from "../start/Start";
 import { API_BASE } from "@/lib/api";
+import type { Consent } from "@/lib/types";
+import { ConsentFields } from "./ConsentFields";
+
+/** 가입할 때 고른 선택 동의. 로그인이 끝나면 App이 서버에 저장한다 */
+export const PENDING_CONSENT = "vibeon-consent-pending";
 
 export type User = { nickname: string; provider: string; admin: boolean };
 
@@ -41,6 +46,7 @@ export function Login({ failed }: { failed: boolean }) {
   const [signup, setSignup] = useState(false);
   const [terms, setTerms] = useState(false);
   const [privacy, setPrivacy] = useState(false);
+  const [consent, setConsent] = useState<Consent>({ keepText: false, training: false });
   const [error, setError] = useState(failed ? "로그인하지 못했어요. 다시 시도해 주세요." : "");
   const [draft, setDraft] = useState("");
 
@@ -54,6 +60,7 @@ export function Login({ failed }: { failed: boolean }) {
   // 제공사 화면으로 갔다가 서버가 세션 쿠키를 심고 이 사이트로 돌려보낸다. 처음이면 그때 가입된다
   function choose(id: string) {
     if (signup && (!terms || !privacy)) return setError("필수 약관 두 가지에 모두 동의해야 가입할 수 있어요.");
+    if (signup) sessionStorage.setItem(PENDING_CONSENT, JSON.stringify(consent));
     window.location.href = `${API_BASE}/api/auth/${id}/login`;
   }
 
@@ -68,7 +75,7 @@ export function Login({ failed }: { failed: boolean }) {
         </p>
         <small>
           코드는 분석이 끝나면 서버에서 바로 삭제돼요. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고,
-          코드와 질문, 답변 내용은 저장하지 않아요.
+          코드와 질문, 답변 내용은 따로 동의한 경우에만 보관해요. <a href="#/privacy">자세히 보기</a>
         </small>
       </aside>
 
@@ -87,6 +94,7 @@ export function Login({ failed }: { failed: boolean }) {
                 <input type="checkbox" checked={privacy} onChange={(e) => setPrivacy(e.target.checked)} />
                 개인정보 처리에 동의합니다 (필수)
               </label>
+              <ConsentFields value={consent} onChange={setConsent} />
             </div>
           </div>
         )}

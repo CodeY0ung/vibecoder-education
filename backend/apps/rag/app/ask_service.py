@@ -1,5 +1,6 @@
 """화면이 보낸 코드를 근거로 질문에 답한다. 서버는 코드를 보관하지 않는다."""
 import time
+from dataclasses import replace
 from collections.abc import Callable, Sequence
 from typing import Any
 
@@ -14,6 +15,7 @@ _BASE = (
     "- title: 답변의 제목 (20자 이하).\n"
     "- steps: 순서대로 2~4개. say는 말하듯 1~2문장. source는 근거가 되는 코드 번호, from과 to는 줄 앞의 번호 그대로.\n"
     "- yourTurn: 읽은 사람이 자기 말로 설명해 보도록 던지는 한 문장. 없으면 빈 문자열.\n"
+    "- topic: 질문의 종류. concept(개념), location(코드 위치), flow(실행 흐름), interview(면접 대비), other.\n"
 )
 SYSTEM = _BASE + (
     "- 아래 코드에서 확인할 수 있는 내용만 답한다. 없는 파일, 함수, 수치를 지어내지 않는다.\n"
@@ -36,6 +38,7 @@ SCHEMA = _object(
     title=_TEXT,
     steps={"type": "array", "items": _object(**{"say": _TEXT, "source": _NUMBER, "from": _NUMBER, "to": _NUMBER})},
     yourTurn=_TEXT,
+    topic={"type": "string", "enum": list(rules.TOPICS)},
 )
 
 
@@ -63,6 +66,9 @@ class AskService:
         prompt = f"## 질문\n{question}{chosen}\n\n## 코드\n{code or '(없음)'}"
         raw = await self._answerer.ask(GUESS_SYSTEM if allow_guess else SYSTEM, prompt, SCHEMA)
         try:
-            return rules.reply(raw, path, sources, allow_guess)
+            topic = raw.get("topic")
+            return replace(
+                rules.reply(raw, path, sources, allow_guess), topic=topic if topic in rules.TOPICS else "other"
+            )
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise rules.AnswerFailed("AI 답변을 읽지 못했습니다. 다시 시도해 주세요.") from error

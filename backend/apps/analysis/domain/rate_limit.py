@@ -12,6 +12,9 @@ class RateLimit:
         self._total = total
         self._accepted: deque[tuple[float, str]] = deque()
 
+    def resize(self, per_client: int, total: int) -> None:
+        self._per_client, self._total = per_client, total
+
     def check(self, client: str, now: float) -> None:
         while self._accepted and now - self._accepted[0][0] >= HOUR:
             self._accepted.popleft()

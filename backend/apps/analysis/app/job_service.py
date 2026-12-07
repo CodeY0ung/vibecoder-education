@@ -1,9 +1,11 @@
 """분석 작업의 접수, 대기열, 실행, 삭제. 상태는 이 프로세스의 메모리에만 둔다."""
 import asyncio
 import logging
+import re
 import time
 from collections import Counter
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
@@ -15,7 +17,8 @@ from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import ArchiveExtractor, Recorder, RepositorySource, Workspace
 from apps.analysis.domain.errors import AnalysisError, JobNotFound, LoginRequired, QueueFull
 from apps.analysis.domain.job import Analysis, AnalysisSource, Collection, Job, parse_repository_url
-from apps.analysis.domain.limits import Limits
+from apps.analysis.domain.limits import MB, Limits
+from apps.analysis.domain.map import MapNode
 from apps.analysis.domain.outline import Outline
 from apps.analysis.domain.rate_limit import RateLimit
 
@@ -30,6 +33,23 @@ ARCHIVE_NAME = "upload.zip"
 SOURCE_DIR = "source"
 
 Result = TypeVar("Result")
+
+ADJUSTABLE = ("running_jobs", "queued_jobs", "analyses_per_client_hour", "analyses_total_hour")
+_TAG = re.compile(r"[A-Za-z][A-Za-z0-9+#.]{1,19}")  # 기술 이름처럼 생긴 낱말만 남긴다
+_FILE_NAME = re.compile(r"\.[a-z]{1,4}$")
+
+
+def _bucket(value: int, steps: tuple[tuple[int, str], ...], last: str) -> str:
+    """정확한 값 대신 구간만 남긴다."""
+    return next((name for limit, name in steps if value <= limit), last)
+
+
+def _files_bucket(count: int) -> str:
+    return _bucket(count, ((20, "1-20"), (100, "21-100"), (500, "101-500")), "501-")
+
+
+def _size_bucket(size: int) -> str:
+    return _bucket(size, ((MB, "0-1MB"), (10 * MB, "1-10MB"), (50 * MB, "10-50MB")), "50MB-")
 
 
 async def _in_thread(function: Callable[[], Result], stop: Event) -> Result:
@@ -65,10 +85,22 @@ class JobService:
         self.limits = limits
         self._clock = clock
         self._rate = RateLimit(limits.analyses_per_client_hour, limits.analyses_total_hour)
+        self._defaults = limits
         self._jobs: dict[str, Job] = {}
         self._reserved: set[str] = set()  # 접수 중이라 아직 id를 알려 주지 않은 작업
         self._waiting: list[str] = []
         self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    def configure(self, changes: dict[str, int | None]) -> None:
+        """관리자가 바꾼 한도를 적용한다. None이면 기본값으로 돌린다."""
+        wanted = {
+            name: value if value is not None and value > 0 else getattr(self._defaults, name)
+            for name, value in changes.items() if name in ADJUSTABLE
+        }
+        if any(getattr(self.limits, name) != value for name, value in wanted.items()):
+            self.limits = replace(self.limits, **wanted)
+            self._rate.resize(self.limits.analyses_per_client_hour, self.limits.analyses_total_hour)
+            self._start_next()
 
     # 접수
 
@@ -147,7 +179,10 @@ class JobService:
     def _enqueue(self, job: Job) -> None:
         self._reserved.discard(job.id)
         self._jobs[job.id] = job
+        job.queued_at = self._clock()
         self._waiting.append(job.id)
+        if self._recorder:  # 대기열이 얼마나 차는지 본다
+            self._recorder.record("queue", waiting=len(self._waiting) - 1 + len(self._tasks))
         self._start_next()
 
     def _start_next(self) -> None:
@@ -173,6 +208,7 @@ class JobService:
                 folder = self._workspace.create(job.id) / SOURCE_DIR
                 outline = await _in_thread(lambda: self._outliner.build(folder, collection.files, stop), stop)
                 job.step = 1
+                self._profile(collection, outline)
                 logger.info("outlined job=%s files=%d selected=%d", job.id, len(outline.files), len(outline.selected))
                 if self._mapper is None:
                     self._fail(job, NOT_READY, "not_ready")
@@ -210,6 +246,7 @@ class JobService:
             proven=sum(1 for step in steps if not step.inferred),
             questions=len(root.questions) + sum(len(feature.questions) for feature in root.children or ()),
         )
+        self._tags(root, job.collection.files if job.collection else ())
 
     async def _collect(self, job: Job) -> Collection:
         if job.repository is None:
@@ -239,21 +276,48 @@ class JobService:
         self._record(job, "failed", reason=reason)
 
     def _record(self, job: Job, status: str, **props: object) -> None:
-        """사용 지표. 저장소 이름, 경로, 코드는 넘기지 않고 개수와 확장자만 넘긴다."""
+        """사용 지표. 저장소 이름, 경로, 코드는 넘기지 않고 개수와 구간만 넘긴다."""
         if self._recorder is None:
             return
-        files = job.collection.files if job.collection else ()
         if job.started_at is not None:
             props["seconds"] = round(self._clock() - job.started_at, 1)
-        if files:
-            props["files"] = len(files)
+            if job.queued_at is not None:
+                props["wait"] = round(job.started_at - job.queued_at, 1)
+        if job.collection:
+            props["files"] = _files_bucket(len(job.collection.files))
+            props["size"] = _size_bucket(job.collection.total_bytes)
         self._recorder.record(
-            "analysis", status=status, source="github" if job.repository else "zip",
+            "analysis", status=status, step=job.step, source="github" if job.repository else "zip",
             private=job.owner is not None, **props,
         )
-        extensions = Counter(name.rsplit(".", 1)[-1].lower() for name in files if "." in name.rsplit("/", 1)[-1])
-        for extension, count in extensions.most_common(3):
-            self._recorder.record("repo_ext", ext=extension, files=count)
+
+    def _profile(self, collection: Collection, outline: Outline) -> None:
+        """언어별 파일 수와, 전용 파서가 없는 확장자. 저장소와는 연결하지 않는다."""
+        if self._recorder is None:
+            return
+        languages = Counter(file.language for file in outline.files)
+        total = sum(languages.values()) or 1
+        for language, count in languages.most_common(8):
+            self._recorder.record("repo_lang", lang=language, files=count, share=round(count / total, 2))
+        others = Counter(
+            file.path.rsplit(".", 1)[-1].lower()
+            for file in outline.files if file.language == "other" and "." in file.path.rsplit("/", 1)[-1]
+        )
+        for extension, count in others.most_common(20):
+            self._recorder.record("repo_ext_other", ext=extension, files=count)
+
+    def _tags(self, root: MapNode, files: tuple[str, ...]) -> None:
+        """지도에 적힌 기술 이름. 파일 이름처럼 보이는 것은 뺀다."""
+        if self._recorder is None:
+            return
+        names = {name.rsplit("/", 1)[-1].lower() for name in files}
+        texts = [root.tech] + [part.tech for part in (root.architecture.parts if root.architecture else ())]
+        found = {
+            word for text in texts for word in re.split(r"[,()\s]+", text)
+            if _TAG.fullmatch(word) and word.lower() not in names and not _FILE_NAME.search(word.lower())
+        }
+        for tag in sorted(found)[:12]:
+            self._recorder.record("repo_tag", tag=tag)
 
     # 청소
 

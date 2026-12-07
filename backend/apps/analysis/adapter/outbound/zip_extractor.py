@@ -57,6 +57,7 @@ class ZipExtractor(ArchiveExtractor):
 
         written: list[str] = []
         sources = 0
+        size = 0
         destination.mkdir(parents=True, exist_ok=True)
         for info, path in members:
             if stop.is_set():
@@ -76,13 +77,14 @@ class ZipExtractor(ArchiveExtractor):
             except OSError:  # 너무 긴 경로, 같은 이름의 파일과 폴더 등
                 continue
             written.append(path.as_posix())
+            size += len(data)
             sources += files.is_source(path)
             if sources > limits.source_files:
                 raise LimitExceeded(f"소스 파일이 {limits.source_files}개를 넘습니다. 분석할 폴더만 압축해 올려 주세요.")
 
         if not sources:
             raise InvalidSource("분석할 코드 파일이 없습니다.")
-        return Collection(files=tuple(sorted(set(written))), source_files=sources)
+        return Collection(files=tuple(sorted(set(written))), source_files=sources, total_bytes=size)
 
     def _members(self, zipped: zipfile.ZipFile, strip_root: bool) -> list[tuple[zipfile.ZipInfo, PurePosixPath]]:
         """폴더, 심볼릭 링크, 제외 폴더를 뺀 파일 목록."""

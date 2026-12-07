@@ -37,7 +37,11 @@ _ISOLATION = (
 
 
 class LlmError(Exception):
-    """사용자에게 그대로 보여 줄 수 있는 문장을 담는다."""
+    """사용자에게 그대로 보여 줄 수 있는 문장을 담는다. code는 사용 지표에 남기는 실패 종류다."""
+
+    def __init__(self, message: str, code: str = "failed") -> None:
+        super().__init__(message)
+        self.code = code
 
 
 @dataclass(frozen=True)
@@ -47,6 +51,8 @@ class Call:
     schema: dict[str, Any]  # 결과의 JSON 스키마
     effort: str  # low, medium, high
     max_tokens: int = 16_000
+    label: str = ""  # 사용 지표에서 기능을 나누는 이름. 예: trace, ask
+    retry: bool = False  # 결과를 못 써서 다시 부른 호출
 
 
 @dataclass(frozen=True)
@@ -89,7 +95,7 @@ class AnthropicLlm(Llm):
             raise LlmError(_FAILED) from error
 
         if message.stop_reason != "end_turn":  # refusal, max_tokens 등은 결과를 쓰지 않는다
-            raise LlmError(f"AI가 결과를 끝까지 만들지 못했습니다. ({message.stop_reason})")
+            raise LlmError(f"AI가 결과를 끝까지 만들지 못했습니다. ({message.stop_reason})", str(message.stop_reason))
         try:
             data = json.loads(next(block.text for block in message.content if block.type == "text"))
         except (StopIteration, ValueError) as error:
@@ -142,7 +148,7 @@ class ClaudeCliLlm(Llm):
         except (ValueError, AttributeError) as error:
             raise LlmError(_CLI_FAILED) from error
         if body.get("stop_reason") == "refusal":
-            raise LlmError("AI가 결과를 끝까지 만들지 못했습니다. (refusal)")
+            raise LlmError("AI가 결과를 끝까지 만들지 못했습니다. (refusal)", "refusal")
         if returncode != 0 or body.get("is_error") or not isinstance(data, dict):
             raise LlmError(_CLI_FAILED)
         if (body.get("num_turns") or 0) > 2:  # 보통은 2번. 더 많으면 안에서 다시 물은 것이고 입력 토큰이 겹쳐 세어진다
@@ -159,17 +165,32 @@ class Measured(Llm):
         self._inner = inner
 
     async def generate(self, call: Call) -> Result:
+        cap = _number(metrics.setting("daily_cost_limit"))
+        if cap > 0 and metrics.cost_today() >= cap:  # 관리자가 정한 하루 비용 상한
+            metrics.record("limit", reason="DailyCost")
+            raise LlmError("오늘 AI 사용 한도에 도달했습니다. 내일 다시 시도해 주세요.", "cost_limit")
         started = time.monotonic()
+        common = {"label": call.label or "other", "effort": call.effort, "retry": call.retry}
         try:
             result = await self._inner.generate(call)
-        except LlmError:
-            metrics.record("llm", effort=call.effort, ok=False, ms=int((time.monotonic() - started) * 1000))
+        except LlmError as error:
+            metrics.record("llm", ok=False, status=error.code, ms=int((time.monotonic() - started) * 1000), **common)
+            raise
+        except asyncio.CancelledError:  # 부른 쪽의 시간 제한에 걸려 끊긴 호출
+            metrics.record("llm", ok=False, status="timeout", ms=int((time.monotonic() - started) * 1000), **common)
             raise
         metrics.record(
-            "llm", effort=call.effort, ok=True, ms=int((time.monotonic() - started) * 1000),
-            input=result.input_tokens, output=result.output_tokens,
+            "llm", ok=True, status="ok", ms=int((time.monotonic() - started) * 1000),
+            input=result.input_tokens, output=result.output_tokens, **common,
         )
         return result
+
+
+def _number(text: str | None) -> float:
+    try:
+        return float(text or 0)
+    except ValueError:
+        return 0.0
 
 
 def build_llm() -> Llm:

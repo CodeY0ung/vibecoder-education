@@ -20,7 +20,7 @@ export function Assistant({
   context: Context;
   onStep: (s: Step | null) => void;
   /** 실제 분석 결과일 때: 서버에 함께 보낼 코드(지금 보는 코드가 맨 앞)와 예시 질문. 예시 프로젝트면 null */
-  real: { sources: Source[]; hints: string[] } | null;
+  real: { sources: Source[]; hints: string[]; store: boolean } | null;
 }) {
   const [text, setText] = useState("");
   const [asked, setAsked] = useState("");
@@ -84,7 +84,7 @@ export function Assistant({
     setMessage("");
     setWaiting(true);
     const body: AskRequest = {
-      question: q.slice(0, 500), path: context.path, note: context.note, sources: real.sources, allowGuess, candidates: [],
+      question: q.slice(0, 500), path: context.path, note: context.note, sources: real.sources, allowGuess, candidates: [], store: real.store,
     };
     try {
       const reply = await api<AskResponse>("/api/ask", { method: "POST", body: JSON.stringify(body) });

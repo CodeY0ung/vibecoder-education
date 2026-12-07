@@ -21,7 +21,7 @@ class CoreJudge(Judge):
         started, outcome = time.monotonic(), "ok"
         try:
             async with asyncio.timeout(self._seconds):
-                result = await self._inner.generate(llm.Call(system, prompt, schema, "low", 4_000))
+                result = await self._inner.generate(llm.Call(system, prompt, schema, "low", 4_000, label="evaluate"))
             return result.data
         except TimeoutError as error:
             outcome = "timeout"

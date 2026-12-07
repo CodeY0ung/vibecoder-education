@@ -9,10 +9,12 @@ from dataclasses import dataclass, field
 
 from fastapi import Request
 
+from core import metrics
 from core.config import get_settings
 
 SESSION_COOKIE = "vibeon_session"
 SESSION_SECONDS = 7 * 24 * 3600
+ADMIN_SESSION_SECONDS = 12 * 3600  # 관리자 화면은 로그인한 지 오래되면 다시 로그인하게 한다
 
 
 @dataclass(frozen=True)
@@ -68,5 +70,17 @@ def get_current_user(request: Request) -> CurrentUser | None:
 
 
 def is_admin(user_id: str) -> bool:
-    """관리자 목록(ADMIN_USERS)에 든 사용자인지."""
+    """환경 변수 ADMIN_USERS나 관리자 화면에서 추가한 목록에 든 사용자인지."""
+    listed = f"{get_settings().admin_users},{metrics.setting('admins') or ''}"
+    return user_id in {name.strip() for name in listed.split(",") if name.strip()}
+
+
+def is_owner(user_id: str) -> bool:
+    """환경 변수에 적힌 관리자. 설정과 관리자 목록은 이 사람만 바꾼다."""
     return user_id in {name.strip() for name in get_settings().admin_users.split(",") if name.strip()}
+
+
+def session_age(session_id: str | None) -> float | None:
+    """로그인한 뒤 지난 시간(초). 세션이 없으면 None."""
+    session = read_session(session_id)
+    return None if session is None else time.time() - (session.expires_at - SESSION_SECONDS)

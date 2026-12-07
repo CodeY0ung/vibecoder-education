@@ -27,7 +27,8 @@ function isNode(v: unknown, depth: number): v is MapNode {
   return v.children === undefined || (Array.isArray(v.children) && v.children.every((c) => isNode(c, depth + 1)));
 }
 
-export type Result = { map: MapNode; interview: InterviewItem[] };
+/** shareable: 공개 저장소라서, 사용자가 동의했다면 질문과 답변을 보관해도 되는지 */
+export type Result = { map: MapNode; interview: InterviewItem[]; shareable: boolean };
 
 const isItem = (v: unknown): v is InterviewItem =>
   isObject(v) && typeof v.questionId === "string" && Array.isArray(v.path) && v.path.every((p) => typeof p === "string") &&
@@ -39,7 +40,8 @@ export function parseMap(data: unknown): Result {
   if (!isObject(data) || !isNode(data.map, 0) || data.map.id !== "root") throw new Error("분석 결과 형식이 아니에요.");
   // 면접 항목은 없거나 형식이 달라도 지도는 열고, 면접관 모드만 숨긴다
   const interview = Array.isArray(data.interview) && data.interview.every(isItem) ? data.interview : [];
-  return { map: data.map, interview };
+  const shareable = isObject(data.source) && data.source.type === "github" && data.source.private === false;
+  return { map: data.map, interview, shareable };
 }
 
 export function parseResult(text: string): Result {

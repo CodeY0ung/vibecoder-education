@@ -31,7 +31,17 @@ const AGREED_KEY = "vibeon-llm-agreed";
 export const DRAFT_KEY = "vibeon-draft";
 const LAYERS = ["전체 구조", "영역", "기능과 코드"];
 
-export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (result: Result) => void; user: User | null }) {
+export function Start({
+  onDone, onLoad, user, canKeep,
+}: {
+  onDone: () => void;
+  /** keep: 이 프로젝트의 질문과 답변을 보관해도 된다고 골랐는지 */
+  onLoad: (result: Result, keep?: boolean) => void;
+  user: User | null;
+  /** 질문과 답변 보관에 동의한 사용자인지 (선택 동의) */
+  canKeep: boolean;
+}) {
+  const [keepTexts, setKeepTexts] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("github");
   const [url, setUrl] = useState("");
@@ -101,7 +111,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
         },
         () => current.stopped
       );
-      if (result) onLoad(result);
+      if (result) onLoad(result, keepTexts && mode === "github");
     } catch (e) {
       if (current.stopped) return;
       stop();
@@ -251,7 +261,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
             </p>
             <p className="notice">
               예시는 준비된 데이터로 보여 줍니다. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고, 코드와
-              질문, 답변 내용은 저장하지 않아요.
+              질문, 답변 내용은 저장하지 않아요. <a href="#/privacy">자세히 보기</a>
             </p>
           </>
         ) : !running ? (
@@ -331,6 +341,14 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
                 </label>
               )}
 
+              {/* 보관에 동의한 사용자에게 프로젝트마다 다시 묻는다. zip과 비공개 저장소는 보관하지 않는다 */}
+              {user && canKeep && mode === "github" && (
+                <label className="agree">
+                  <input type="checkbox" checked={keepTexts} onChange={(e) => setKeepTexts(e.target.checked)} />
+                  이 프로젝트에서 하는 질문과 답변을 보관해도 됩니다 (선택, 공개 저장소만). 코드는 보관하지 않아요.
+                </label>
+              )}
+
               <button className="primary" type="submit" disabled={!!user && !agreed} aria-describedby="agree-hint">
                 분석하기
               </button>
@@ -355,7 +373,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
             <p className="notice">
               분석은 2~3분 걸려요. 지도와 설명, 면접 질문까지 만듭니다. 결과는 탭을 닫거나
               새로고침하면 사라집니다. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고, 코드와 질문, 답변
-              내용은 저장하지 않아요.
+              내용은 따로 동의한 경우에만 보관해요. <a href="#/privacy">자세히 보기</a>
             </p>
           </>
         ) : (

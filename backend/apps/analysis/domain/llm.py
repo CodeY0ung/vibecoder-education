@@ -13,6 +13,7 @@ class LlmRequest:
     schema: dict[str, Any]  # 결과의 JSON 스키마
     effort: Effort
     max_tokens: int = 16_000
+    retry: bool = False  # 결과를 못 써서 다시 부른 호출
 
 
 @dataclass(frozen=True)

@@ -7,7 +7,8 @@ from pydantic import ConfigDict
 from apps.interview.app.evaluate_service import EvaluateService
 from apps.interview.dependencies import get_evaluate_service
 from apps.interview.domain import evaluation as rules
-from core import metrics
+from core import consent, metrics
+from core.auth import CurrentUser, get_current_user
 from core.schema import ApiModel
 
 # 형식은 docs/specs/api.md
@@ -32,6 +33,7 @@ class EvaluateRequest(ApiModel):
     points: list[PointSchema]
     answer: str
     sources: list[SourceSchema]
+    store: bool = False  # 이 프로젝트의 질문과 답변을 보관해도 된다고 사용자가 골랐는지
 
 
 class _Out(ApiModel):
@@ -59,7 +61,8 @@ class EvaluateResponse(_Out):
 
 @router.post("/evaluate", response_model=EvaluateResponse)
 async def evaluate(
-    body: EvaluateRequest, request: Request, service: Annotated[EvaluateService, Depends(get_evaluate_service)]
+    body: EvaluateRequest, request: Request, service: Annotated[EvaluateService, Depends(get_evaluate_service)],
+    user: Annotated[CurrentUser | None, Depends(get_current_user)],
 ) -> EvaluateResponse:
     started = time.monotonic()
     try:
@@ -76,5 +79,11 @@ async def evaluate(
     metrics.record(
         "evaluate", ok=True, ms=int((time.monotonic() - started) * 1000),
         points=len(result.results), hit=sum(1 for item in result.results if item.hit),
+        # 모델이 "설명했다"고 본 것 중 인용문이 답변에 실제로 있던 것만 hit다
+        claimed=sum(1 for item in result.results if item.verdict == "used"),
+    )
+    consent.keep(
+        user.id if user else None, body.store, "evaluate", question=body.question, answer=body.answer,
+        result="; ".join(f"{point.label}={item.verdict}:{item.quote or ''}" for point, item in zip(body.points, result.results)),
     )
     return EvaluateResponse.model_validate(result)

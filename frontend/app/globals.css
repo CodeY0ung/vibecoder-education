@@ -695,3 +695,26 @@ body[data-touring] { padding-bottom: 15rem; }
 .admin td.n, .admin th.n { text-align: right; font-variant-numeric: tabular-nums; }
 .admin tr:last-child td { border-bottom: 0; }
 .admin .empty { color: var(--muted); font-size: .9rem; }
+.admin.privacy ul { padding-left: 1.2rem; display: grid; gap: .4rem; list-style: disc; }
+.admin.privacy section p { margin-top: .8rem; color: var(--muted); }
+dialog.consent { max-width: 34rem; }
+dialog.consent .agree { margin-top: .8rem; }
+dialog.consent .hint { display: block; margin-top: .8rem; }
+.admin .tile small { display: block; font-size: .75rem; color: var(--muted); margin-top: .2rem; }
+.admin table + table { margin-top: .6rem; }
+.admin td small { color: var(--muted); }
+.admin td form, .admin .notes-box form { display: flex; gap: .4rem; justify-content: flex-end; }
+.admin td .field { width: 9rem; padding: .3rem .5rem; }
+.admin .ghost { border: 2px solid var(--ink); border-radius: 6px; padding: .3rem .8rem; font-weight: 650; background: var(--paper); }
+.admin .ghost:disabled, .admin .field:disabled { opacity: .5; }
+.admin .warnings { border: 2px solid var(--bad); background: var(--bad-soft); border-radius: 8px; padding: .9rem 1.1rem; }
+.admin .warnings ul { padding-left: 1.2rem; list-style: disc; }
+.admin .notes-box { margin-top: 1.2rem; border-left: 4px solid var(--mark-line); padding-left: .9rem; }
+.admin .notes-box h3 { margin-top: 0; }
+.admin .notes-box ul { display: grid; gap: .3rem; margin-bottom: .6rem; }
+.admin .notes-box li { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: baseline; font-size: .9rem; }
+.admin .notes-box label { display: flex; gap: .5rem; }
+.admin .notes-box li[data-done="true"] span { text-decoration: line-through; color: var(--muted); }
+.admin .notes-box li small { color: var(--muted); }
+.admin .notes-box form { justify-content: flex-start; }
+.admin .notes-box .field { flex: 1; max-width: 32rem; padding: .35rem .6rem; }

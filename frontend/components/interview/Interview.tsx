@@ -9,7 +9,8 @@ import type { EvaluateRequest, EvaluateResponse, InterviewItem, Source } from "@
 import { createRecognition, narrate } from "@/lib/speech";
 
 // reasons: 서버가 판정한 이유. next: 서버가 고른 꼬리 질문
-type Result = { said: string; first: boolean[]; hit: boolean[]; reasons?: string[]; next?: string | null };
+// fallback: 서버가 답하지 못해 낱말로 판정함. followed: 꼬리 질문에 답함
+type Result = { said: string; first: boolean[]; hit: boolean[]; reasons?: string[]; next?: string | null; fallback?: boolean; followed?: boolean };
 
 const WAIT_MS = 15000;
 type Phase = "intro" | "answer" | "feedback" | "report";
@@ -21,6 +22,7 @@ export function Interview({
   go,
   real,
   sourcesFor,
+  store,
 }: {
   active: boolean;
   go: (path: string[]) => void;
@@ -28,6 +30,8 @@ export function Interview({
   real: InterviewItem[] | null;
   /** 판정에 함께 보낼, 그 질문이 있는 기능의 코드 */
   sourcesFor: (path: string[]) => Source[];
+  /** 질문과 답변을 보관해도 된다고 사용자가 골랐는지 (선택 동의) */
+  store: boolean;
 }) {
   const items = useMemo(() => (real ? realItems(real) : exampleItems), [real]);
   const [phase, setPhase] = useState<Phase>("intro");
@@ -132,6 +136,20 @@ export function Interview({
     }
   }
 
+  /** 사용 지표: 한 질문을 마칠 때 짚은 핵심 수만 보낸다. 질문과 답변 내용은 보내지 않는다 */
+  function leave() {
+    if (!real || !result) return;
+    track("interview_item", {
+      slot: index + 1,
+      points: item.points.length,
+      hit: result.hit.filter(Boolean).length,
+      first: result.first.filter(Boolean).length,
+      dontknow: !result.said,
+      fallback: !!result.fallback,
+      follow: !!result.followed,
+    });
+  }
+
   function report() {
     // 사용 지표: 실제 분석 결과로 본 면접의 짚은 핵심 수만 보낸다
     if (real)
@@ -167,6 +185,7 @@ export function Interview({
       points: item.points.map((p) => ({ label: p.label, why: p.why })),
       answer: said.slice(0, 4000),
       sources: sourcesFor(item.path),
+      store,
     };
     try {
       const reply = await api<EvaluateResponse>("/api/interview/evaluate", {
@@ -201,6 +220,8 @@ export function Interview({
         first: follow ? all[index].first : hit,
         reasons: reply?.results.map((r) => r.reason),
         next: reply?.followUp,
+        fallback: !!real && !!said && !reply,
+        followed: !!follow,
       };
       return next;
     });
@@ -361,7 +382,7 @@ export function Interview({
               {missing.length > 0 && !follow && <button className="primary" onClick={followUp}>꼬리 질문에 답하기</button>}
               <button
                 className={missing.length > 0 && !follow ? "link" : "primary"}
-                onClick={() => (index + 1 < count ? ask(index + 1) : report())}
+                onClick={() => { leave(); if (index + 1 < count) ask(index + 1); else report(); }}
               >
                 {index + 1 < count ? "다음 질문" : "결과 보기"}
               </button>

@@ -12,7 +12,10 @@ class CoreLlm(LlmClient):
     async def generate(self, request: LlmRequest) -> LlmReply:
         try:
             result = await self._inner.generate(
-                llm.Call(request.system, request.prompt, request.schema, request.effort, request.max_tokens)
+                llm.Call(
+                    request.system, request.prompt, request.schema, request.effort, request.max_tokens,
+                    label=request.feature, retry=request.retry,
+                )
             )
         except llm.LlmError as error:
             raise LlmFailed(str(error)) from error

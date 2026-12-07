@@ -86,6 +86,8 @@ export type Me = { id: string; name: string; provider: "github" | "google" | "ka
 export type Source = { path: string; startLine: number; source: string };
 
 export type AskRequest = {
+  /** 질문과 답변을 보관해도 된다고 사용자가 골랐는지 (선택 동의) */
+  store?: boolean;
   question: string;
   path: string[];
   note: CodeNote | null;
@@ -105,6 +107,7 @@ export type AskResponse = {
 };
 
 export type EvaluateRequest = {
+  store?: boolean;
   question: string;
   points: { label: string; why: string }[];
   answer: string;
@@ -122,32 +125,54 @@ export type EvaluateResponse = {
   followUp: string | null;
 };
 
-/** GET /api/admin/summary. 숫자만 온다 */
-type Count<K extends string, V = string> = { [key in K]: V } & { count: number };
+/** 선택 동의. 기본은 둘 다 꺼짐 */
+export type Consent = { keepText: boolean; training: boolean };
+
+/** GET /api/admin/summary. 숫자만 온다. 표본이 적은 항목은 "5건 미만 합계"로 합쳐져 온다 */
+type Count<K extends string> = { [key in K]: string } & { count: number };
+type LlmRow = { calls: number; failed: number; retries: number; inputTokens: number; outputTokens: number; cost: number; avgMs: number | null };
+export type AdminOverview = {
+  analyses: number; successRate: number | null; avgSeconds: number | null; cost: number; limits: number; queueMax: number;
+};
 export type AdminSummary = {
   days: number;
-  daily: { day: string; analyses: number; logins: number; asks: number; evaluations: number; tours: number }[];
+  minSamples: number;
+  warnings: string[];
+  overview: AdminOverview;
+  previous: AdminOverview;
+  costToday: number;
+  costLimit: number;
+  consents: { keepText: number; training: number; texts: number };
+  daily: { day: string; analyses: number; logins: number; asks: number; evaluations: number; tours: number; cost: number }[];
   analysis: {
     total: number; done: number; failed: number; canceled: number;
-    avgSeconds: number | null; maxSeconds: number | null;
+    avgSeconds: number | null; p50Seconds: number | null; p95Seconds: number | null; avgWaitSeconds: number | null;
     github: number; zip: number; private: number;
-    failures: Count<"reason">[];
-    avgFiles: number | null; avgFeatures: number | null; avgQuestions: number | null; provenShare: number | null;
+    failedSteps: Count<"step">[]; failures: Count<"reason">[]; files: Count<"bucket">[]; sizes: Count<"bucket">[];
+    avgFeatures: number | null; avgQuestions: number | null; provenShare: number | null;
   };
-  extensions: { ext: string; repos: number; files: number }[];
-  llm: {
-    calls: number; failed: number; inputTokens: number; outputTokens: number; avgMs: number | null;
-    byEffort: { effort: string; calls: number; failed: number; inputTokens: number; outputTokens: number; avgMs: number | null }[];
+  repos: {
+    languages: { lang: string; repos: number; share: number }[];
+    tags: Count<"tag">[];
+    unsupported: { ext: string; repos: number; files: number }[];
   };
+  llm: LlmRow & { byLabel: (LlmRow & { label: string })[]; byEffort: (LlmRow & { effort: string })[]; statuses: Count<"status">[] };
+  quality: { quoteMatch: number | null; provenShare: number | null; guessShare: number | null; refusals: Count<"status">[] };
   interview: {
     evaluations: number; failed: number; avgMs: number | null; hitRate: number | null;
-    sessions: number; sessionHitRate: number | null;
+    sessions: number; sessionHitRate: number | null; fallbackRate: number | null; dontKnowRate: number | null;
+    followUps: number; followUpGain: number | null;
+    items: { slot: number; answers: number; hitRate: number | null; level: "easy" | "hard" | "" }[];
   };
-  ask: { total: number; avgMs: number | null; byStatus: Count<"status">[] };
+  ask: { total: number; avgMs: number | null; byStatus: Count<"status">[]; topics: { topic: string; count: number; noEvidence: number }[] };
   feedback: { target: string; up: number; down: number; reasons: Count<"reason">[] }[];
   journey: {
-    tourStarts: number; tourFinished: number; tourExits: Count<"step", number>[];
+    tourStarts: number; tourFinished: number; tourExits: Count<"step">[];
     exampleOpens: number; logins: number; loginFailures: number; pdfExports: number; resultLoads: number;
+    visits: number; returnRate: number | null;
   };
+  operations: { limits: Count<"reason">[]; queueMax: number; errors: Count<"reason">[] };
 };
 export type AdminAudit = { at: string; actor: string; action: string };
+export type AdminNote = { id: number; at: string; area: string; text: string; done: boolean; actor: string };
+export type AdminSettings = { values: Record<string, string>; canEdit: boolean };

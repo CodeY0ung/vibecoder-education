@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse
 from apps.accounts.app.login_service import LoginService
 from apps.accounts.dependencies import get_login_service
 from apps.accounts.domain import account as rules
-from core import auth, metrics
+from core import auth, consent, metrics
 from core.config import get_settings
 from core.schema import ApiModel
 
@@ -96,5 +96,31 @@ def leave(request: Request, response: Response) -> None:
     session = auth.read_session(request.cookies.get(auth.SESSION_COOKIE))
     if session is None:
         raise HTTPException(status_code=401, detail=_LOGIN_REQUIRED)
-    auth.close_user_sessions(session.user_id)  # 저장해 둔 계정 정보는 세션뿐이다
+    consent.forget(session.user_id)  # 동의 기록과 보관한 질문·답변도 지운다
+    auth.close_user_sessions(session.user_id)
     response.delete_cookie(auth.SESSION_COOKIE, path="/")
+
+
+class Consent(ApiModel):
+    keep_text: bool  # 질문과 답변 보관 (선택)
+    training: bool  # 보관한 내용을 모델 학습에 써도 되는지 (선택)
+
+
+def _user_id(request: Request) -> str:
+    session = auth.read_session(request.cookies.get(auth.SESSION_COOKIE))
+    if session is None:
+        raise HTTPException(status_code=401, detail=_LOGIN_REQUIRED)
+    return session.user_id
+
+
+@router.get("/me/consent", response_model=Consent)
+def read_consent(request: Request) -> Consent:
+    keep_text, training = consent.read(_user_id(request))
+    return Consent(keep_text=keep_text, training=training)
+
+
+@router.put("/me/consent", response_model=Consent)
+def write_consent(body: Consent, request: Request) -> Consent:
+    """보관을 끄면 그동안 보관한 질문과 답변을 바로 지운다."""
+    consent.write(_user_id(request), body.keep_text, body.training)
+    return read_consent(request)

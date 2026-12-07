@@ -21,6 +21,7 @@ class Collection:
 
     files: tuple[str, ...]
     source_files: int
+    total_bytes: int = 0
 
 
 @dataclass(frozen=True)
@@ -48,6 +49,7 @@ class Job:
     status: Status = "queued"
     step: int = 0
     error: str | None = None
+    queued_at: float | None = None
     started_at: float | None = None
     finished_at: float | None = None
     collection: Collection | None = None

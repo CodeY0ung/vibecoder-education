@@ -11,6 +11,8 @@ from apps.analysis.app.job_service import JobService
 from apps.analysis.dependencies import get_job_service
 from apps.analysis.domain import errors
 from apps.analysis.domain.job import Job
+from apps.analysis.app.job_service import ADJUSTABLE
+from core import metrics
 from core.auth import CurrentUser, get_current_user
 
 logger = logging.getLogger(__name__)
@@ -60,7 +62,18 @@ Service = Annotated[JobService, Depends(get_job_service)]
 User = Annotated[CurrentUser | None, Depends(get_current_user)]
 
 
+_LIMITS = (errors.RateLimited, errors.QueueFull, errors.LimitExceeded)
+
+
+def _configure(service: JobService) -> None:
+    """관리자가 바꾼 한도를 접수 전에 반영한다."""
+    stored = metrics.settings()
+    service.configure({name: int(stored[name]) if stored.get(name, "").isdigit() else None for name in ADJUSTABLE})
+
+
 def _http_error(error: errors.AnalysisError) -> HTTPException:
+    if isinstance(error, _LIMITS):
+        metrics.record("limit", reason=type(error).__name__)
     return HTTPException(status_code=_STATUS[type(error)], detail=str(error))
 
 
@@ -87,6 +100,7 @@ async def create_analysis(
     service: Service,
     user: Annotated[CurrentUser | None, Depends(get_current_user)],
 ) -> AnalysisJobResponse:
+    _configure(service)
     try:
         job = await service.submit_repository(
             body.source_url, logged_in=user is not None, client=_client(request),
@@ -117,6 +131,7 @@ async def create_analysis(
     },
 )
 async def upload_analysis(request: Request, service: Service) -> AnalysisJobResponse:
+    _configure(service)
     try:
         job_id, archive = service.reserve_upload(_client(request))
         accepted = False

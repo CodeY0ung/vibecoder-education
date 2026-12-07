@@ -312,9 +312,17 @@ type ProjectArchive = {
 
 ## 사용 지표와 관리자 페이지 (2026-12-08 추가)
 
-서비스 개선에 쓰는 숫자만 모읍니다. 계정, 저장소 이름과 경로, 코드, 질문과 답변 원문, IP는 저장하지 않습니다. 저장하는 값은 숫자, 참/거짓, 40자 이하의 코드 문자열뿐이고 그 밖의 값은 서버가 버립니다. 원시 이벤트는 90일, 관리자 기록은 1년 뒤 지웁니다. 저장 위치는 서버의 SQLite 파일(`METRICS_DB`, 기본 `backend/data/metrics.sqlite3`)입니다.
+설계는 "수집 데이터, 동의, 관리자 페이지 정리"(12/06)를 따릅니다. 기본으로는 숫자만 모읍니다. 계정, 저장소 이름과 경로, 코드, 질문과 답변 원문, IP는 저장하지 않습니다. 저장하는 값은 숫자, 참/거짓, 40자 이하의 코드 문자열뿐이고 그 밖의 값은 서버가 버립니다. 원시 이벤트는 90일 뒤 날짜별 개수만 남기고 지우고, 관리자 기록은 1년 뒤 지웁니다. 저장 위치는 서버의 SQLite 파일(`METRICS_DB`, 기본 `backend/data/metrics.sqlite3`)입니다.
 
-서버가 직접 남기는 것: 분석(성공·실패·취소, 실패 이유 코드, 걸린 시간, 파일·기능·질문 수, 근거가 확인된 단계 수, 상위 확장자 3개), LLM 호출(effort, 토큰, 시간), 답변 판정, 질문 도우미 결과, 로그인 성공·실패.
+서버가 직접 남기는 것:
+
+| 종류 | 값 |
+| --- | --- |
+| `analysis` | 성공·실패·취소, 멈춘 단계, 실패 이유 코드, 걸린 시간, 대기 시간, 파일 수 구간, 크기 구간, 기능·질문 수, 근거가 확인된 단계 수 |
+| `repo_lang`, `repo_ext_other`, `repo_tag` | 언어별 파일 수와 비율, 전용 파서가 없는 확장자(상위 20개), 지도에 적힌 기술 이름 |
+| `llm` | 기능 이름, effort, 토큰, 시간, 재시도 여부, 응답 상태 |
+| `evaluate`, `ask` | 판정 수와 짚은 수·인용 일치 수, 답변 결과와 질문 주제(`concept`, `location`, `flow`, `interview`, `other`), 시간 |
+| `login`, `limit`, `queue` | 로그인 성공·실패, 한도 초과 종류, 대기열 길이 |
 
 ### POST /api/events
 
@@ -323,12 +331,33 @@ type ProjectArchive = {
 ```ts
 type EventRequest =
   | { kind: "tour_start" | "example_open" | "pdf_export" | "result_load"; props?: {} }
+  | { kind: "visit"; props: { returning: boolean } }
   | { kind: "tour_step"; props: { step: number } }
   | { kind: "tour_end"; props: { step: number; finished: boolean } }
   | { kind: "interview_done"; props: { items: number; hit: number; total: number } }
+  | { kind: "interview_item"; props: { slot: number; points: number; hit: number; first: number; dontknow: boolean; fallback: boolean; follow: boolean } }
   | { kind: "feedback"; props: { target: "ask" | "evaluate"; up: boolean; reason?: "wrong" | "vague" | "hard" | "slow" | "other" } };
 ```
 
-### GET /api/admin/summary?days=7|30|90, GET /api/admin/audits
+### 선택 동의: GET·PUT /api/me/consent
 
-관리자만 봅니다. 로그인하지 않았으면 401, 관리자가 아니면 403입니다. `summary`는 기간의 집계(형식은 `frontend/lib/types.ts`의 `AdminSummary`), `audits`는 최근 100건의 `{ at, actor, action }`입니다. 두 요청 모두 관리자 기록에 남습니다.
+```ts
+type Consent = { keepText: boolean; training: boolean };  // 기본은 둘 다 false
+```
+
+- 로그인해야 합니다(401). `training`은 `keepText`가 true일 때만 켜집니다.
+- `keepText`를 끄면 그 사용자의 보관된 질문과 답변을 바로 지웁니다. `DELETE /api/me`(탈퇴)도 모두 지웁니다.
+- 보관은 `POST /api/ask`와 `POST /api/interview/evaluate`의 요청에 `store: true`가 있고, 로그인했고, `keepText`에 동의했을 때만 합니다. 화면은 공개 저장소를 분석할 때 사용자가 그 프로젝트의 보관을 고른 경우에만 `store: true`를 보냅니다(zip과 비공개 저장소는 보내지 않음).
+- 보관하는 것: 질문, 답변, 판정 결과와 인용문. 코드, 경로, 저장소 이름은 보관하지 않습니다. 소유자는 사용자 id의 해시로만 적습니다.
+
+### 관리자 API
+
+관리자만 씁니다. 로그인하지 않았으면 401, 관리자가 아니면 403, 로그인한 지 12시간이 넘었으면 401입니다. 관리자는 환경 변수 `ADMIN_USERS`와 설정의 `admins`에 적힌 사용자입니다. 설정은 `ADMIN_USERS`에 적힌 관리자만 바꿉니다(그 밖은 403). 조회, 설정 변경, 기록 추가, 내보내기는 모두 감사 로그에 남습니다.
+
+| 경로 | 내용 |
+| --- | --- |
+| `GET /api/admin/summary?days=7\|30\|90` | 기간의 집계와 직전 같은 기간의 개요, 경고 문장. 형식은 `frontend/lib/types.ts`의 `AdminSummary`. 표본이 5건보다 적은 세부 항목은 "5건 미만 합계"로 합쳐집니다 |
+| `GET /api/admin/settings`, `PUT /api/admin/settings` | `{ values, canEdit }`. `PUT`의 본문은 `{ name, value }`. 바꿀 수 있는 값: `running_jobs`, `queued_jobs`, `analyses_per_client_hour`, `analyses_total_hour`, `daily_cost_limit`(달러, 넘으면 LLM 호출을 멈춤), `admins` |
+| `GET·POST /api/admin/notes`, `PATCH /api/admin/notes/{id}` | 관리자가 남기는 기록(제한값 조정 제안, 파서 추가 대상 등). 영역은 `limits`, `parser`, `effort`, `quality`, `interview`, `ask` |
+| `GET /api/admin/audits` | 최근 100건의 `{ at, actor, action }` |
+| `GET /api/admin/export.csv?days=` | 날짜와 종류별 개수 |

@@ -95,7 +95,7 @@ class MapBuilder:
             detail = str(error) if isinstance(error, (ValueError, KeyError)) else ""
             logger.info("llm retry feature=%s error=%s detail=%s", feature, type(error).__name__, detail)
             retry =f"{prompt}\n\n이전 결과는 쓸 수 없었다: {reason}. 규칙을 지켜 다시 만들어라."
-            reply = await self._gateway.generate(LlmRequest(feature, system, retry, schema, again))
+            reply = await self._gateway.generate(LlmRequest(feature, system, retry, schema, again, retry=True))
             try:
                 return parse(reply.data)
             except (ValueError, KeyError, TypeError) as second:

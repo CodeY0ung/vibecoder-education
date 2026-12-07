@@ -9,6 +9,8 @@ type Events = {
   pdf_export: Record<string, never>;
   result_load: Record<string, never>;
   interview_done: { items: number; hit: number; total: number };
+  interview_item: { slot: number; points: number; hit: number; first: number; dontknow: boolean; fallback: boolean; follow: boolean };
+  visit: { returning: boolean };
   feedback: { target: "ask" | "evaluate"; up: boolean; reason?: "wrong" | "vague" | "hard" | "slow" | "other" };
 };
 
