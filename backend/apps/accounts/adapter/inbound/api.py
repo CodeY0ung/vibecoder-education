@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse
 from apps.accounts.app.login_service import LoginService
 from apps.accounts.dependencies import get_login_service
 from apps.accounts.domain import account as rules
-from core import auth
+from core import auth, metrics
 from core.config import get_settings
 from core.schema import ApiModel
 
@@ -25,6 +25,7 @@ class Me(ApiModel):
     name: str
     provider: str
     github_repo_access: bool
+    admin: bool
 
 
 def _cookie(response: Response, name: str, value: str, seconds: int) -> None:
@@ -60,10 +61,12 @@ async def callback(
     except rules.UnknownProvider as error:
         raise HTTPException(status_code=404, detail=str(error))
     except rules.LoginError:
+        metrics.record("login", provider=provider, ok=False)
         response = _home(failed=True)
         response.delete_cookie(STATE_COOKIE, path="/")
         return response
     auth.close_session(request.cookies.get(auth.SESSION_COOKIE))  # 다른 계정으로 로그인해 있었으면 바꾼다
+    metrics.record("login", provider=provider, ok=True)
     session_id = auth.open_session(profile.user_id, profile.name, profile.provider, profile.token)
     response = _home()
     response.delete_cookie(STATE_COOKIE, path="/")
@@ -84,7 +87,7 @@ def me(request: Request) -> Me:
         raise HTTPException(status_code=401, detail=_LOGIN_REQUIRED)
     return Me(
         id=session.user_id, name=session.name, provider=session.provider,
-        github_repo_access=session.github_token is not None,
+        github_repo_access=session.github_token is not None, admin=auth.is_admin(session.user_id),
     )
 
 

@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from fastapi import Request
 
+from core.config import get_settings
+
 SESSION_COOKIE = "vibeon_session"
 SESSION_SECONDS = 7 * 24 * 3600
 
@@ -63,3 +65,8 @@ def get_current_user(request: Request) -> CurrentUser | None:
     """FastAPI 의존성. 로그인하지 않았으면 None."""
     session = read_session(request.cookies.get(SESSION_COOKIE))
     return CurrentUser(session.user_id, session.github_token) if session else None
+
+
+def is_admin(user_id: str) -> bool:
+    """관리자 목록(ADMIN_USERS)에 든 사용자인지."""
+    return user_id in {name.strip() for name in get_settings().admin_users.split(",") if name.strip()}

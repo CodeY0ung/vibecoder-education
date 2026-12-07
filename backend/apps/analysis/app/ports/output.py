@@ -44,3 +44,9 @@ class Workspace(ABC):
 
     @abstractmethod
     def job_ids(self) -> list[str]: ...
+
+
+class Recorder(ABC):
+    @abstractmethod
+    def record(self, kind: str, **props: object) -> None:
+        """사용 지표를 남긴다. 숫자와 짧은 코드만 넘긴다."""

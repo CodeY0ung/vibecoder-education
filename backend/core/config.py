@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     llm_model: str = ""
     github_token: str = ""
     database_url: str = ""
+    metrics_db: str = ""  # 사용 지표 파일. 비우면 backend/data/metrics.sqlite3
+    admin_users: str = ""  # 관리자 화면을 볼 사용자 id. 쉼표로 구분 (예: github:12345)
     session_secret: str = ""
     github_client_id: str = ""
     github_client_secret: str = ""

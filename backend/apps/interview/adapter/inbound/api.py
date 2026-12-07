@@ -1,3 +1,4 @@
+import time
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -6,6 +7,7 @@ from pydantic import ConfigDict
 from apps.interview.app.evaluate_service import EvaluateService
 from apps.interview.dependencies import get_evaluate_service
 from apps.interview.domain import evaluation as rules
+from core import metrics
 from core.schema import ApiModel
 
 # 형식은 docs/specs/api.md
@@ -59,6 +61,7 @@ class EvaluateResponse(_Out):
 async def evaluate(
     body: EvaluateRequest, request: Request, service: Annotated[EvaluateService, Depends(get_evaluate_service)]
 ) -> EvaluateResponse:
+    started = time.monotonic()
     try:
         result = await service.evaluate(
             body.question,
@@ -68,5 +71,10 @@ async def evaluate(
             client=request.client.host if request.client else "unknown",
         )
     except rules.EvaluationError as error:
+        metrics.record("evaluate", ok=False, reason=type(error).__name__)
         raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record(
+        "evaluate", ok=True, ms=int((time.monotonic() - started) * 1000),
+        points=len(result.results), hit=sum(1 for item in result.results if item.hit),
+    )
     return EvaluateResponse.model_validate(result)

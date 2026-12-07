@@ -1,3 +1,4 @@
+import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -6,6 +7,7 @@ from pydantic import ConfigDict
 from apps.rag.app.ask_service import AskService
 from apps.rag.dependencies import get_ask_service
 from apps.rag.domain import answer as rules
+from core import metrics
 from core.schema import ApiModel
 
 # 형식은 docs/specs/api.md
@@ -72,6 +74,7 @@ class AskResponse(_Out):
 async def ask(
     body: AskRequest, request: Request, service: Annotated[AskService, Depends(get_ask_service)]
 ) -> dict[str, Any]:
+    started = time.monotonic()
     try:
         reply = await service.ask(
             body.question, body.path, (body.note.title, body.note.body) if body.note else None,
@@ -79,7 +82,9 @@ async def ask(
             client=request.client.host if request.client else "unknown",
         )
     except rules.AskError as error:
+        metrics.record("ask", status="error", reason=type(error).__name__)
         raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record("ask", status=reply.status, guess=body.allow_guess, ms=int((time.monotonic() - started) * 1000))
     data = AskResponse.model_validate(reply).model_dump(by_alias=True)
     if data["answer"]:  # 답변 안의 빈 항목(lines, evidence, yourTurn)은 뺀다
         data["answer"] = AnswerSchema.model_validate(reply.answer).model_dump(by_alias=True, exclude_none=True)

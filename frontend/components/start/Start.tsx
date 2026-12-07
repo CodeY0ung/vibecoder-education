@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { replayTour } from "../tour/Tour";
 import type { User } from "../account/Login";
 import { parseResult, type Result } from "@/lib/loadResult";
+import { track } from "@/lib/track";
 import { cancelAnalysis, submitProject, waitForMap, type Project } from "@/lib/analysis";
 import { keep, zipFolder } from "@/lib/zipFolder";
 import type { MapNode } from "@/lib/types";
@@ -186,6 +187,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
     }
     try {
       onLoad(parseResult(await file.text()));
+      track("result_load", {});
     } catch (e) {
       setLoadError(e instanceof Error ? e.message : "파일을 읽지 못했어요.");
     }
@@ -235,6 +237,23 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
               <button type="button" className="link" onClick={() => setFailed("")}>다른 프로젝트 넣기</button>
             </div>
           </div>
+        ) : !running && !user ? (
+          <>
+            {/* 손님은 예시로 한 바퀴 둘러본 뒤 로그인해서 자기 프로젝트를 넣는다 */}
+            <div className="guest">
+              <button type="button" className="primary example-link" onClick={showExample}>
+                예시 프로젝트로 둘러보기
+              </button>
+              <button type="button" className="link tour-link" onClick={replayTour}>튜토리얼 보기</button>
+            </div>
+            <p className="hint">
+              내 프로젝트 분석은 로그인한 뒤에 할 수 있어요. 이미 둘러봤다면 <a href="#/login">로그인</a>하세요.
+            </p>
+            <p className="notice">
+              예시는 준비된 데이터로 보여 줍니다. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고, 코드와
+              질문, 답변 내용은 저장하지 않아요.
+            </p>
+          </>
         ) : !running ? (
           <>
             <form onSubmit={submit} noValidate>
@@ -335,7 +354,8 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (r
             )}
             <p className="notice">
               분석은 2~3분 걸려요. 지도와 설명, 면접 질문까지 만듭니다. 결과는 탭을 닫거나
-              새로고침하면 사라집니다.
+              새로고침하면 사라집니다. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고, 코드와 질문, 답변
+              내용은 저장하지 않아요.
             </p>
           </>
         ) : (

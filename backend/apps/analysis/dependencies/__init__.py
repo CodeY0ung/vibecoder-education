@@ -3,6 +3,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from apps.analysis.adapter.outbound.claude_cli_llm import CoreLlm
+from apps.analysis.adapter.outbound.core_recorder import CoreRecorder
 from apps.analysis.adapter.outbound.github_source import GitHubSource
 from apps.analysis.adapter.outbound.language_pack_parser import LanguagePackParser
 from apps.analysis.adapter.outbound.temp_workspace import TempWorkspace
@@ -46,4 +47,5 @@ def get_job_service() -> JobService:
         outliner=OutlineBuilder(TreeSitterParser(fallback=LanguagePackParser())),
         workspace=TempWorkspace(Path(tempfile.gettempdir()) / "vibeon-jobs"),
         limits=limits,
+        recorder=CoreRecorder(),
     )

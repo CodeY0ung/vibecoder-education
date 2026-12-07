@@ -80,7 +80,7 @@ export type InterviewItem = {
   points: { label: string; why: string; follow: string; keywords: string[] }[];
 };
 
-export type Me = { id: string; name: string; provider: "github" | "google" | "kakao"; githubRepoAccess: boolean };
+export type Me = { id: string; name: string; provider: "github" | "google" | "kakao"; githubRepoAccess: boolean; admin: boolean };
 
 /** 서버가 코드를 보관하지 않아, 질문과 판정 요청에 관련 코드를 함께 보낸다 */
 export type Source = { path: string; startLine: number; source: string };
@@ -121,3 +121,33 @@ export type EvaluateResponse = {
   }[];
   followUp: string | null;
 };
+
+/** GET /api/admin/summary. 숫자만 온다 */
+type Count<K extends string, V = string> = { [key in K]: V } & { count: number };
+export type AdminSummary = {
+  days: number;
+  daily: { day: string; analyses: number; logins: number; asks: number; evaluations: number; tours: number }[];
+  analysis: {
+    total: number; done: number; failed: number; canceled: number;
+    avgSeconds: number | null; maxSeconds: number | null;
+    github: number; zip: number; private: number;
+    failures: Count<"reason">[];
+    avgFiles: number | null; avgFeatures: number | null; avgQuestions: number | null; provenShare: number | null;
+  };
+  extensions: { ext: string; repos: number; files: number }[];
+  llm: {
+    calls: number; failed: number; inputTokens: number; outputTokens: number; avgMs: number | null;
+    byEffort: { effort: string; calls: number; failed: number; inputTokens: number; outputTokens: number; avgMs: number | null }[];
+  };
+  interview: {
+    evaluations: number; failed: number; avgMs: number | null; hitRate: number | null;
+    sessions: number; sessionHitRate: number | null;
+  };
+  ask: { total: number; avgMs: number | null; byStatus: Count<"status">[] };
+  feedback: { target: string; up: number; down: number; reasons: Count<"reason">[] }[];
+  journey: {
+    tourStarts: number; tourFinished: number; tourExits: Count<"step", number>[];
+    exampleOpens: number; logins: number; loginFailures: number; pdfExports: number; resultLoads: number;
+  };
+};
+export type AdminAudit = { at: string; actor: string; action: string };

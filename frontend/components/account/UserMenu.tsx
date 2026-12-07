@@ -15,6 +15,7 @@ export function UserMenu({ user, onLogout, onLeave }: { user: User; onLogout: ()
       {open && (
         <ul className="user-pop">
           <li><small>{user.provider} 계정</small></li>
+          {user.admin && <li><a href="#/admin" onClick={() => setOpen(false)}>관리자 페이지</a></li>}
           {/* 로그아웃해도 화면의 분석 결과를 지울지는 팀 미결, 지금은 그대로 둔다 */}
           <li><button type="button" onClick={() => { setOpen(false); onLogout(); }}>로그아웃</button></li>
           <li><button type="button" className="danger" onClick={() => { setOpen(false); dialog.current?.showModal(); }}>탈퇴하기</button></li>

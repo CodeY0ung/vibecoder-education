@@ -6,6 +6,7 @@ import { createRecognition, narrate } from "@/lib/speech";
 import { api } from "@/lib/api";
 import type { AskRequest, AskResponse, Source } from "@/lib/types";
 import { VisualView } from "./Visual";
+import { Thumbs } from "../feedback/Thumbs";
 
 export function Assistant({
   open,
@@ -222,6 +223,7 @@ export function Assistant({
                 {index + 1} / {answer.steps.length}
               </span>
             </div>
+            {real && <Thumbs key={answer.title} target="ask" />}
             {finished && answer.yourTurn && (
               <div className="your-turn">
                 <b>이번엔 직접 설명해 보세요</b>

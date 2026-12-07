@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -11,7 +12,7 @@ from uuid import uuid4
 
 from apps.analysis.app.map_builder import MapBuilder
 from apps.analysis.app.outline_builder import OutlineBuilder
-from apps.analysis.app.ports.output import ArchiveExtractor, RepositorySource, Workspace
+from apps.analysis.app.ports.output import ArchiveExtractor, Recorder, RepositorySource, Workspace
 from apps.analysis.domain.errors import AnalysisError, JobNotFound, LoginRequired, QueueFull
 from apps.analysis.domain.job import Analysis, AnalysisSource, Collection, Job, parse_repository_url
 from apps.analysis.domain.limits import Limits
@@ -53,8 +54,10 @@ class JobService:
         limits: Limits,
         clock: Callable[[], float] = time.monotonic,
         mapper: MapBuilder | None = None,
+        recorder: Recorder | None = None,
     ) -> None:
         self._mapper = mapper
+        self._recorder = recorder
         self._source = source
         self._extractor = extractor
         self._outliner = outliner
@@ -127,7 +130,9 @@ class JobService:
         return self._waiting.index(job_id) + 1 if job_id in self._waiting else None
 
     async def cancel(self, job_id: str, user: str | None = None) -> None:
-        self.get(job_id, user)
+        job = self.get(job_id, user)
+        if job.finished_at is None:
+            self._record(job, "canceled")
         del self._jobs[job_id]
         if job_id in self._waiting:
             self._waiting.remove(job_id)
@@ -170,16 +175,16 @@ class JobService:
                 job.step = 1
                 logger.info("outlined job=%s files=%d selected=%d", job.id, len(outline.files), len(outline.selected))
                 if self._mapper is None:
-                    self._fail(job, NOT_READY)
+                    self._fail(job, NOT_READY, "not_ready")
                     return
                 await self._generate(job, self._mapper, folder, outline)
         except TimeoutError:
-            self._fail(job, TIMED_OUT)
+            self._fail(job, TIMED_OUT, "timeout")
         except AnalysisError as error:
-            self._fail(job, str(error))
+            self._fail(job, str(error), type(error).__name__)
         except Exception as error:  # 메시지에 파일 내용이 섞일 수 있어 종류만 남긴다
             logger.error("failed job=%s error=%s", job.id, type(error).__name__)
-            self._fail(job, UNEXPECTED)
+            self._fail(job, UNEXPECTED, "unexpected")
         finally:
             self._workspace.remove(job.id)
 
@@ -199,6 +204,12 @@ class JobService:
         job.result = Analysis(id=job.id, created_at=datetime.now(UTC), source=source, map=root, interview=interview)
         job.status = "done"
         job.finished_at = self._clock()
+        steps = [step for feature in root.children or () for step in feature.children or ()]
+        self._record(
+            job, "done", features=len(root.children or ()), steps=len(steps),
+            proven=sum(1 for step in steps if not step.inferred),
+            questions=len(root.questions) + sum(len(feature.questions) for feature in root.children or ()),
+        )
 
     async def _collect(self, job: Job) -> Collection:
         if job.repository is None:
@@ -221,10 +232,28 @@ class JobService:
         archive.unlink(missing_ok=True)
         return collection
 
-    def _fail(self, job: Job, message: str) -> None:
+    def _fail(self, job: Job, message: str, reason: str) -> None:
         job.status = "failed"
         job.error = message
         job.finished_at = self._clock()
+        self._record(job, "failed", reason=reason)
+
+    def _record(self, job: Job, status: str, **props: object) -> None:
+        """사용 지표. 저장소 이름, 경로, 코드는 넘기지 않고 개수와 확장자만 넘긴다."""
+        if self._recorder is None:
+            return
+        files = job.collection.files if job.collection else ()
+        if job.started_at is not None:
+            props["seconds"] = round(self._clock() - job.started_at, 1)
+        if files:
+            props["files"] = len(files)
+        self._recorder.record(
+            "analysis", status=status, source="github" if job.repository else "zip",
+            private=job.owner is not None, **props,
+        )
+        extensions = Counter(name.rsplit(".", 1)[-1].lower() for name in files if "." in name.rsplit("/", 1)[-1])
+        for extension, count in extensions.most_common(3):
+            self._recorder.record("repo_ext", ext=extension, files=count)
 
     # 청소
 
@@ -236,7 +265,7 @@ class JobService:
             if job and job.started_at is not None and now - job.started_at > self.limits.folder_seconds:
                 task.cancel()
                 await asyncio.wait([task])
-                self._fail(job, TIMED_OUT)
+                self._fail(job, TIMED_OUT, "timeout")
         for job in list(self._jobs.values()):
             if job.finished_at is not None and now - job.finished_at > self.limits.result_seconds:
                 del self._jobs[job.id]

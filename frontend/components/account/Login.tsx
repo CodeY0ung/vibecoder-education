@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { DRAFT_KEY } from "../start/Start";
 import { API_BASE } from "@/lib/api";
 
-export type User = { nickname: string; provider: string };
+export type User = { nickname: string; provider: string; admin: boolean };
 
 // ready: 서버가 지원하는 로그인. Google과 카카오는 서버가 준비되면 켠다
 const PROVIDERS = [
@@ -66,7 +66,10 @@ export function Login({ failed }: { failed: boolean }) {
           <br />
           <span>코드 한 줄까지</span> 설명하기
         </p>
-        <small>코드는 분석이 끝나면 서버에서 바로 삭제돼요.</small>
+        <small>
+          코드는 분석이 끝나면 서버에서 바로 삭제돼요. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고,
+          코드와 질문, 답변 내용은 저장하지 않아요.
+        </small>
       </aside>
 
       <div className="login-main">

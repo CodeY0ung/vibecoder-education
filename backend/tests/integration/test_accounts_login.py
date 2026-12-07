@@ -73,7 +73,8 @@ def test_login_sets_a_session_and_me_never_shows_the_token(site):
         assert done.headers["location"] == "http://localhost:3000/"
         assert auth.SESSION_COOKIE in done.cookies and TOKEN not in done.headers["set-cookie"]
         me = client.get("/api/me")
-        assert me.json() == {"id": "github:1", "name": "영", "provider": "github", "githubRepoAccess": True}
+        assert me.json() == {"id": "github:1", "name": "영", "provider": "github", "githubRepoAccess": True,
+                                 "admin": False}
         assert TOKEN not in me.text and TOKEN not in repr(auth.read_session(client.cookies[auth.SESSION_COOKIE]))
 
         assert client.post("/api/auth/logout").status_code == 204

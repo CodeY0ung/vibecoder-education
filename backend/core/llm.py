@@ -15,12 +15,14 @@ import logging
 import shutil
 import subprocess
 import tempfile
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any
 
 import anthropic
 
+from core import metrics
 from core.config import get_settings
 
 logger = logging.getLogger(__name__)
@@ -150,11 +152,31 @@ class ClaudeCliLlm(Llm):
         return Result(data=data, input_tokens=read, output_tokens=usage.get("output_tokens") or 0)
 
 
+class Measured(Llm):
+    """호출마다 토큰과 걸린 시간을 사용 지표에 남긴다. 프롬프트와 결과는 남기지 않는다."""
+
+    def __init__(self, inner: Llm) -> None:
+        self._inner = inner
+
+    async def generate(self, call: Call) -> Result:
+        started = time.monotonic()
+        try:
+            result = await self._inner.generate(call)
+        except LlmError:
+            metrics.record("llm", effort=call.effort, ok=False, ms=int((time.monotonic() - started) * 1000))
+            raise
+        metrics.record(
+            "llm", effort=call.effort, ok=True, ms=int((time.monotonic() - started) * 1000),
+            input=result.input_tokens, output=result.output_tokens,
+        )
+        return result
+
+
 def build_llm() -> Llm:
     settings = get_settings()
     model = settings.llm_model or DEFAULT_MODEL
     if settings.llm_provider == "claude-cli":  # 개발용 헤드리스 모드
-        return ClaudeCliLlm(model)
+        return Measured(ClaudeCliLlm(model))
     if settings.llm_provider == "anthropic":
-        return AnthropicLlm(settings.llm_api_key, model)
+        return Measured(AnthropicLlm(settings.llm_api_key, model))
     raise ValueError("LLM_PROVIDER는 anthropic 또는 claude-cli여야 합니다.")

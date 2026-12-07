@@ -24,6 +24,8 @@
 | `POST /api/ask` | AI | `rag` | 1차 | 예정 |
 | `POST /api/interview/evaluate` | AI | `interview` | 1차 | 예정 |
 | `POST /api/bug-reports` | 백엔드 | `accounts` | 2차 | 초안 |
+| `POST /api/events` | 공통 | `admin` | 1차 | 구현됨 (12/08) |
+| `GET /api/admin/summary`, `GET /api/admin/audits` | 공통 | `admin` | 1차 | 구현됨 (12/08) |
 
 ## 흐름
 
@@ -52,6 +54,8 @@ type Me = {
   provider: "github" | "google" | "kakao";
   /** 비공개 저장소를 읽을 수 있는 GitHub 연결이 있는지 */
   githubRepoAccess: boolean;
+  /** 관리자 페이지를 볼 수 있는지. 서버의 `ADMIN_USERS`에 `id`가 있으면 true */
+  admin: boolean;
 };
 ```
 
@@ -305,3 +309,26 @@ type ProjectArchive = {
 ## 버그 제보 (FR-28, 2차 초안)
 
 `POST /api/bug-reports`. 단계가 오면 백엔드 담당이 상세화합니다.
+
+## 사용 지표와 관리자 페이지 (2026-12-08 추가)
+
+서비스 개선에 쓰는 숫자만 모읍니다. 계정, 저장소 이름과 경로, 코드, 질문과 답변 원문, IP는 저장하지 않습니다. 저장하는 값은 숫자, 참/거짓, 40자 이하의 코드 문자열뿐이고 그 밖의 값은 서버가 버립니다. 원시 이벤트는 90일, 관리자 기록은 1년 뒤 지웁니다. 저장 위치는 서버의 SQLite 파일(`METRICS_DB`, 기본 `backend/data/metrics.sqlite3`)입니다.
+
+서버가 직접 남기는 것: 분석(성공·실패·취소, 실패 이유 코드, 걸린 시간, 파일·기능·질문 수, 근거가 확인된 단계 수, 상위 확장자 3개), LLM 호출(effort, 토큰, 시간), 답변 판정, 질문 도우미 결과, 로그인 성공·실패.
+
+### POST /api/events
+
+화면이 보내는 이벤트입니다. 로그인 없이 보낼 수 있고 응답은 204입니다. 모르는 `kind`나 범위를 벗어난 값은 422, 한 클라이언트가 1분에 120번을 넘기면 429입니다.
+
+```ts
+type EventRequest =
+  | { kind: "tour_start" | "example_open" | "pdf_export" | "result_load"; props?: {} }
+  | { kind: "tour_step"; props: { step: number } }
+  | { kind: "tour_end"; props: { step: number; finished: boolean } }
+  | { kind: "interview_done"; props: { items: number; hit: number; total: number } }
+  | { kind: "feedback"; props: { target: "ask" | "evaluate"; up: boolean; reason?: "wrong" | "vague" | "hard" | "slow" | "other" } };
+```
+
+### GET /api/admin/summary?days=7|30|90, GET /api/admin/audits
+
+관리자만 봅니다. 로그인하지 않았으면 401, 관리자가 아니면 403입니다. `summary`는 기간의 집계(형식은 `frontend/lib/types.ts`의 `AdminSummary`), `audits`는 최근 100건의 `{ at, actor, action }`입니다. 두 요청 모두 관리자 기록에 남습니다.

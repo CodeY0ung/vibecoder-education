@@ -1,5 +1,7 @@
 "use client";
 
+import { track } from "@/lib/track";
+import { Thumbs } from "../feedback/Thumbs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { items as exampleItems, judge, realItems } from "@/lib/mock/interview";
 import { api } from "@/lib/api";
@@ -128,6 +130,17 @@ export function Interview({
       setListening(false);
       setMessage("마이크를 시작하지 못했습니다. 글로 답하세요.");
     }
+  }
+
+  function report() {
+    // 사용 지표: 실제 분석 결과로 본 면접의 짚은 핵심 수만 보낸다
+    if (real)
+      track("interview_done", {
+        items: count,
+        hit: results.reduce((n, r) => n + r.hit.filter(Boolean).length, 0),
+        total: items.slice(0, count).reduce((n, x) => n + x.points.length, 0),
+      });
+    setPhase("report");
   }
 
   function ask(i: number) {
@@ -343,11 +356,12 @@ export function Interview({
               <summary>납득되는 답변 보기</summary>
               <p>{item.q.strong}</p>
             </details>
+            {real && <Thumbs key={item.q.id + (follow ? "-follow" : "")} target="evaluate" />}
             <div className="actions">
               {missing.length > 0 && !follow && <button className="primary" onClick={followUp}>꼬리 질문에 답하기</button>}
               <button
                 className={missing.length > 0 && !follow ? "link" : "primary"}
-                onClick={() => (index + 1 < count ? ask(index + 1) : setPhase("report"))}
+                onClick={() => (index + 1 < count ? ask(index + 1) : report())}
               >
                 {index + 1 < count ? "다음 질문" : "결과 보기"}
               </button>

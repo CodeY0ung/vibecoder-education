@@ -22,6 +22,8 @@ import type { Step } from "@/lib/mock/answers";
 import type { CodeNote, InterviewItem, MapNode, Me, Source } from "@/lib/types";
 import type { Result } from "@/lib/loadResult";
 import { api } from "@/lib/api";
+import { track } from "@/lib/track";
+import { Admin } from "./admin/Admin";
 
 const KEY = "vibe-known";
 const LEVELS = ["전체 구조", "영역", "기능과 코드"];
@@ -83,10 +85,13 @@ export function App() {
     }
     // 세션 쿠키가 있으면 로그인된 상태다. 401이면 손님으로 둔다
     api<Me>("/api/me")
-      .then((me) => setUser({ nickname: me.name, provider: me.provider }))
+      .then((me) => setUser({ nickname: me.name, provider: me.provider, admin: me.admin }))
       .catch(() => {});
     return () => window.removeEventListener("hashchange", sync);
   }, []);
+
+  // 튜토리얼이 마지막에 로그인으로 안내할지 정할 수 있게 적어 둔다
+  useEffect(() => void document.body.toggleAttribute("data-signed-in", !!user), [user]);
 
   const logout = useCallback(() => {
     api<void>("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -113,6 +118,7 @@ export function App() {
   }, []);
   const start = useCallback(() => {
     openProject(null);
+    track("example_open", {});
     go([]);
   }, [go]);
   const load = useCallback(({ map, interview }: Result) => {
@@ -124,6 +130,7 @@ export function App() {
 
   const [, route, ...ids] = hash.split("/");
   if (route === "login") return <Login failed={loginFailed} />;
+  if (route === "admin") return <Admin user={user} />;
   if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} />;
   // ERD, 흐름, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
   const example = isExample();
@@ -181,7 +188,7 @@ export function App() {
           {total}개 중 <b>{ready}</b>개 준비됨
         </span>
         {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
-        <button type="button" className="head-pdf" onClick={() => window.print()}>PDF로 저장</button>
+        <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
         <BugReport />
         {user ? <UserMenu user={user} onLogout={logout} onLeave={leave} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
