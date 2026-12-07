@@ -9,11 +9,11 @@ from apps.analysis.domain.outline import ParsedFile
 
 class RepositorySource(ABC):
     @abstractmethod
-    async def check(self, repository: Repository, logged_in: bool) -> None:
-        """공개 저장소이고 크기 한도 안인지 확인한다."""
+    async def check(self, repository: Repository, logged_in: bool, token: str | None = None) -> bool:
+        """읽을 수 있고 크기 한도 안인지 확인한다. 비공개 저장소면 True. token은 로그인한 사용자의 GitHub 토큰."""
 
     @abstractmethod
-    async def download(self, repository: Repository, destination: Path) -> None:
+    async def download(self, repository: Repository, destination: Path, token: str | None = None) -> None:
         """저장소를 zip 파일로 내려받는다."""
 
 

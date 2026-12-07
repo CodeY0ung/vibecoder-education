@@ -1,5 +1,5 @@
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal
 
@@ -52,6 +52,8 @@ class Job:
     finished_at: float | None = None
     collection: Collection | None = None
     result: Analysis | None = None
+    owner: str | None = None  # 비공개 저장소를 요청한 사용자. 이 사람에게만 돌려준다
+    token: str | None = field(default=None, repr=False)  # 내려받을 때만 쓰고 지운다
 
 
 _REPOSITORY_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")

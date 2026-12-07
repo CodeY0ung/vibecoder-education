@@ -57,6 +57,7 @@ async def _lifespan(app):
 router = APIRouter(prefix="/api/analyses", tags=["analysis"], lifespan=_lifespan)
 
 Service = Annotated[JobService, Depends(get_job_service)]
+User = Annotated[CurrentUser | None, Depends(get_current_user)]
 
 
 def _http_error(error: errors.AnalysisError) -> HTTPException:
@@ -87,7 +88,10 @@ async def create_analysis(
     user: Annotated[CurrentUser | None, Depends(get_current_user)],
 ) -> AnalysisJobResponse:
     try:
-        job = await service.submit_repository(body.source_url, logged_in=user is not None, client=_client(request))
+        job = await service.submit_repository(
+            body.source_url, logged_in=user is not None, client=_client(request),
+            user=user.id if user else None, token=user.github_token if user else None,
+        )
     except errors.AnalysisError as error:
         raise _http_error(error)
     return _response(service, job)
@@ -129,16 +133,16 @@ async def upload_analysis(request: Request, service: Service) -> AnalysisJobResp
 
 
 @router.get("/{job_id}", response_model=AnalysisJobResponse)
-async def get_analysis(job_id: str, service: Service) -> AnalysisJobResponse:
+async def get_analysis(job_id: str, service: Service, user: User) -> AnalysisJobResponse:
     try:
-        return _response(service, service.get(job_id))
+        return _response(service, service.get(job_id, user.id if user else None))
     except errors.AnalysisError as error:
         raise _http_error(error)
 
 
 @router.delete("/{job_id}", status_code=204)
-async def cancel_analysis(job_id: str, service: Service) -> None:
+async def cancel_analysis(job_id: str, service: Service, user: User) -> None:
     try:
-        await service.cancel(job_id)
+        await service.cancel(job_id, user.id if user else None)
     except errors.AnalysisError as error:
         raise _http_error(error)

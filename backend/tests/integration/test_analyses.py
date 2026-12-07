@@ -61,10 +61,10 @@ class FakeSource(RepositorySource):
         self._released = self._released or asyncio.Event()
         return self._released
 
-    async def check(self, repository, logged_in):
+    async def check(self, repository, logged_in, token=None):
         pass
 
-    async def download(self, repository, destination):
+    async def download(self, repository, destination, token=None):
         destination.write_bytes(make_zip({"owner-repo-abc/main.py": "print(1)\n"}))
         if self.hold:
             await self.released.wait()
@@ -194,8 +194,8 @@ def test_queue_positions_and_capacity(tmp_path):
 @pytest.mark.parametrize("failure", [None, UpstreamFailed("실패"), RuntimeError("boom")])
 def test_folder_is_removed_after_success_and_errors(tmp_path, failure):
     class Source(FakeSource):
-        async def download(self, repository, destination):
-            await super().download(repository, destination)
+        async def download(self, repository, destination, token=None):
+            await super().download(repository, destination, token)
             if failure:
                 raise failure
 

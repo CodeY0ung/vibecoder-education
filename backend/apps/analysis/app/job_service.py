@@ -12,7 +12,7 @@ from uuid import uuid4
 from apps.analysis.app.map_builder import MapBuilder
 from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import ArchiveExtractor, RepositorySource, Workspace
-from apps.analysis.domain.errors import AnalysisError, JobNotFound, QueueFull
+from apps.analysis.domain.errors import AnalysisError, JobNotFound, LoginRequired, QueueFull
 from apps.analysis.domain.job import Analysis, AnalysisSource, Collection, Job, parse_repository_url
 from apps.analysis.domain.limits import Limits
 from apps.analysis.domain.outline import Outline
@@ -69,13 +69,17 @@ class JobService:
 
     # 접수
 
-    async def submit_repository(self, url: str, logged_in: bool, client: str = "local") -> Job:
+    async def submit_repository(
+        self, url: str, logged_in: bool, client: str = "local", user: str | None = None, token: str | None = None
+    ) -> Job:
         repository = parse_repository_url(url)
         self._rate.check(client, self._clock())
         self._check_capacity()
-        await self._source.check(repository, logged_in)
+        private = await self._source.check(repository, logged_in, token)
         job_id = self._reserve()
         job = Job(id=job_id, source_name=repository.name, repository=repository)
+        if private:  # 비공개 저장소의 작업과 결과는 요청한 본인에게만 보인다
+            job.owner, job.token = user, token
         self._rate.record(client, self._clock())
         self._enqueue(job)
         return job
@@ -111,17 +115,19 @@ class JobService:
 
     # 조회와 취소
 
-    def get(self, job_id: str) -> Job:
+    def get(self, job_id: str, user: str | None = None) -> Job:
         job = self._jobs.get(job_id)
-        if job is None:
+        if job is None or (job.owner is not None and user is not None and job.owner != user):
             raise JobNotFound("분석 작업을 찾을 수 없습니다. 다시 분석을 요청해 주세요.")
+        if job.owner is not None and user is None:
+            raise LoginRequired("로그인이 필요합니다.")
         return job
 
     def queue_position(self, job_id: str) -> int | None:
         return self._waiting.index(job_id) + 1 if job_id in self._waiting else None
 
-    async def cancel(self, job_id: str) -> None:
-        self.get(job_id)
+    async def cancel(self, job_id: str, user: str | None = None) -> None:
+        self.get(job_id, user)
         del self._jobs[job_id]
         if job_id in self._waiting:
             self._waiting.remove(job_id)
@@ -188,7 +194,7 @@ class JobService:
             type="github" if repository else "zip",
             name=name if repository else job.source_name,
             url=f"https://github.com/{repository.owner}/{repository.name}" if repository else None,
-            private=repository is None,
+            private=repository is None or job.owner is not None,
         )
         job.result = Analysis(id=job.id, created_at=datetime.now(UTC), source=source, map=root, interview=interview)
         job.status = "done"
@@ -199,7 +205,10 @@ class JobService:
             assert job.collection is not None  # zip은 접수할 때 이미 풀었다
             return job.collection
         folder = self._workspace.create(job.id)
-        await self._source.download(job.repository, folder / ARCHIVE_NAME)
+        try:
+            await self._source.download(job.repository, folder / ARCHIVE_NAME, job.token)
+        finally:
+            job.token = None  # 내려받은 뒤에는 들고 있지 않는다
         job.collection = await self._extract(folder, strip_root=True)
         return job.collection
 
