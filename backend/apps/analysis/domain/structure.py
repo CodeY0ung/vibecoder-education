@@ -79,9 +79,10 @@ def build_outline(texts: Mapping[str, str], parsed: Mapping[str, ParsedFile], bu
     """texts: 경로 -> 내용. parsed: 파서가 읽은 파일만 있다."""
     resolver = References(texts, {p: t for p, t in texts.items() if PurePosixPath(p).name == "go.mod"})
     items: list[FileOutline] = []
+    cpp_project = languages.has_cpp(texts)
     for name, text in texts.items():
         path = PurePosixPath(name)
-        language = languages.language_of(path)
+        language = languages.language_of(path, cpp_project)
         found = parsed.get(name, ParsedFile())
         references = {t for imported in found.imports for t in resolver.resolve(language, name, imported)} - {name}
         has_main = language in ("go", "rust", "c", "cpp", "java", "kotlin") and any(

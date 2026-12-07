@@ -1,5 +1,6 @@
 """언어 판별과, 이름·위치로 아는 파일의 역할."""
 import re
+from collections.abc import Iterable
 from pathlib import PurePosixPath
 
 _BY_SUFFIX = {
@@ -9,7 +10,7 @@ _BY_SUFFIX = {
     ".rs": "rust", ".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp",
     ".hh": "cpp", ".swift": "swift", ".dart": "dart", ".scala": "scala", ".ex": "elixir", ".exs": "elixir",
     ".vue": "vue", ".svelte": "svelte", ".sql": "sql", ".prisma": "prisma", ".html": "html",
-    ".css": "css", ".scss": "css", ".sh": "shell", ".ps1": "powershell",
+    ".css": "css", ".scss": "css", ".sh": "shell", ".ps1": "powershell", ".lua": "lua", ".zig": "zig",
 }
 
 _ENTRY_NAMES = {
@@ -34,8 +35,19 @@ _TEST_PATH = re.compile(
 _GENERATED = re.compile(r"\.(gen|generated|g)\.[^/]+$|(^|/)(generated|__generated__)/|_pb2\.py$|\.pb\.go$|\.d\.ts$|(^|/)components/ui/")
 
 
-def language_of(path: PurePosixPath) -> str:
-    return _BY_SUFFIX.get(path.suffix.lower(), "other")
+_CPP_SUFFIXES = (".cpp", ".cc", ".cxx", ".hpp", ".hh")
+
+
+def has_cpp(paths: Iterable[str]) -> bool:
+    return any(path.lower().endswith(_CPP_SUFFIXES) for path in paths)
+
+
+def language_of(path: PurePosixPath, cpp_project: bool = False) -> str:
+    """.h는 C와 C++이 함께 쓴다. C++ 파일이 있는 저장소에서는 C++로 읽는다."""
+    suffix = path.suffix.lower()
+    if suffix == ".h" and cpp_project:
+        return "cpp"
+    return _BY_SUFFIX.get(suffix, "other")
 
 
 def is_test(path: PurePosixPath) -> bool:

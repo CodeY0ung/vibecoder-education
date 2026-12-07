@@ -5,6 +5,7 @@ from pathlib import Path
 from apps.analysis.adapter.outbound.anthropic_llm import AnthropicLlm
 from apps.analysis.adapter.outbound.claude_cli_llm import ClaudeCliLlm
 from apps.analysis.adapter.outbound.github_source import GitHubSource
+from apps.analysis.adapter.outbound.language_pack_parser import LanguagePackParser
 from apps.analysis.adapter.outbound.temp_workspace import TempWorkspace
 from apps.analysis.adapter.outbound.tree_sitter_parser import TreeSitterParser
 from apps.analysis.adapter.outbound.zip_extractor import ZipExtractor
@@ -40,7 +41,7 @@ def get_job_service() -> JobService:
     return JobService(
         source=GitHubSource(limits, token=get_settings().github_token),
         extractor=ZipExtractor(limits),
-        outliner=OutlineBuilder(TreeSitterParser()),
+        outliner=OutlineBuilder(TreeSitterParser(fallback=LanguagePackParser())),
         workspace=TempWorkspace(Path(tempfile.gettempdir()) / "vibeon-jobs"),
         limits=limits,
     )

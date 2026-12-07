@@ -1,4 +1,5 @@
-"""tree-sitter로 심볼, import, 라우트를 뽑는다. 파서가 없는 언어는 None."""
+"""tree-sitter로 심볼, import, 라우트를 뽑는다. 파서가 없는 언어는 fallback에 맡긴다."""
+import re
 from collections.abc import Iterator
 from importlib import import_module
 
@@ -41,6 +42,20 @@ _SPRING = {
 }
 
 
+_SCRIPT = re.compile(r"<script[^>]*>(.*?)</script>", re.S)
+
+
+def _only_script(text: str) -> str:
+    """Vue, Svelte에서 <script> 밖을 공백으로 바꾼다. 줄 번호는 그대로 남는다."""
+    parts, last = [], 0
+    for match in _SCRIPT.finditer(text):
+        start, end = match.span(1)
+        parts += [re.sub(r"[^\r\n]", " ", text[last:start]), text[start:end]]
+        last = end
+    parts.append(re.sub(r"[^\r\n]", " ", text[last:]))
+    return "".join(parts)
+
+
 def _text(node: Node | None) -> str:
     return node.text.decode("utf-8", "replace") if node and node.text else ""
 
@@ -71,12 +86,15 @@ def _find(node: Node, *types: str) -> Node | None:
 
 
 class TreeSitterParser(CodeParser):
-    def __init__(self) -> None:
+    def __init__(self, fallback: CodeParser | None = None) -> None:
         self._languages: dict[str, Language] = {}
+        self._fallback = fallback
 
     def parse(self, language: str, text: str) -> ParsedFile | None:
+        if language in ("vue", "svelte"):
+            language, text = "typescript", _only_script(text)
         if language not in _GRAMMARS:
-            return None
+            return self._fallback.parse(language, text) if self._fallback else None
         if language not in self._languages:
             module, function = _GRAMMARS[language]
             self._languages[language] = Language(getattr(import_module(module), function)())

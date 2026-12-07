@@ -13,12 +13,13 @@ class OutlineBuilder:
 
     def build(self, folder: Path, paths: tuple[str, ...], stop: Event) -> Outline:
         texts, parsed = {}, {}
+        cpp_project = languages.has_cpp(paths)
         for path in paths:
             if stop.is_set():
                 break
             text = (folder / path).read_text(encoding="utf-8")
             texts[path] = text
-            result = self._parser.parse(languages.language_of(Path(path)), text)
+            result = self._parser.parse(languages.language_of(Path(path), cpp_project), text)
             if result is not None:
                 parsed[path] = result
         return structure.build_outline(texts, parsed)

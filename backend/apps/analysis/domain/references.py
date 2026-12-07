@@ -24,7 +24,7 @@ class References:
 
     def resolve(self, language: str, importer: str, name: str) -> list[str]:
         folder = posixpath.dirname(importer)
-        if language in ("javascript", "typescript", "tsx"):
+        if language in ("javascript", "typescript", "tsx", "vue", "svelte"):
             return self._javascript(folder, name)
         if language == "python":
             return self._python(folder, name)

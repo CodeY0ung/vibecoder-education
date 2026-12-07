@@ -2,7 +2,11 @@
 from threading import Event
 
 import pytest
+import tree_sitter_language_pack as pack
+import tree_sitter_python
+from tree_sitter import Language
 
+from apps.analysis.adapter.outbound.language_pack_parser import LanguagePackParser
 from apps.analysis.adapter.outbound.tree_sitter_parser import TreeSitterParser
 from apps.analysis.app.outline_builder import OutlineBuilder
 
@@ -124,11 +128,11 @@ def test_large_repository_keeps_core_files_within_budget(tmp_path):
 
 def test_language_without_parser_does_not_fail(tmp_path):
     result, files = outline(
-        tmp_path, {"build.zig": "const x = 1;\n", "src/main.zig": "pub fn main() void {}\n", "x.unknown": "???\n"}
+        tmp_path, {"build.nim": "const x = 1\n", "src/main.nim": "proc main() = discard\n", "x.unknown": "???\n"}
     )
-    assert files["src/main.zig"].language == "other"
-    assert files["src/main.zig"].symbols == ()
-    assert set(result.selected) == {"build.zig", "src/main.zig", "x.unknown"}
+    assert files["src/main.nim"].language == "other"
+    assert files["src/main.nim"].symbols == ()
+    assert set(result.selected) == {"build.nim", "src/main.nim", "x.unknown"}
 
 
 def test_broken_code_does_not_fail(tmp_path):
@@ -148,3 +152,50 @@ def test_tests_generated_code_and_ui_parts_rank_below_app_code(tmp_path):
         assert order.index("src/models.ts") < order.index(low)
     assert not files["src/components/Sidebar/Main.tsx"].is_entry
     assert files["common/test_helpers.go"].is_test
+
+
+@pytest.mark.parametrize("name", ["Group.vue", "Group.svelte"])
+def test_component_script_is_read_with_line_numbers(tmp_path, name):
+    component = (
+        "<template>\n  <button @click=\"join\">join</button>\n</template>\n"
+        "<script setup lang=\"ts\">\nimport api from './api'\nfunction join() {\n  api()\n}\n</script>\n"
+        "<style>\nbutton { color: red }\n</style>\n"
+    )
+    _, files = outline(tmp_path, {name: component, "api.ts": "export default function api() {}\n"})
+    assert [(s.name, s.start_line, s.end_line) for s in files[name].symbols] == [("join", 6, 8)]
+    assert files[name].references == ("api.ts",)
+
+
+@pytest.mark.parametrize("extra, expected", [({"main.cpp": "int main() {}\n"}, "cpp"), ({}, "c")])
+def test_header_language_follows_the_repository(tmp_path, extra, expected):
+    _, files = outline(tmp_path, {"a.h": "class A {\n  void f() {}\n};\n", **extra})
+    assert files["a.h"].language == expected
+    assert ("A" in {s.name for s in files["a.h"].symbols}) == (expected == "cpp")
+
+
+# 내려받은 파서 없이도 돌도록, 설치된 Python 문법과 여기 적은 tags query로 추출 규칙을 확인한다
+PYTHON_TAGS = """
+(class_definition name: (identifier) @name) @definition.class
+(function_definition name: (identifier) @name) @definition.function
+(assignment left: (identifier) @name) @definition.constant
+"""
+
+
+def python_grammar(_name):
+    return Language(tree_sitter_python.language())
+
+
+def test_language_pack_keeps_definitions_and_drops_variables():
+    pack_parser = LanguagePackParser(load=python_grammar, query_of=lambda _: PYTHON_TAGS)
+    parsed = pack_parser.parse("lua", "LIMIT = 3\n\nclass A:\n    def f(self):\n        x = 1\n        return x\n")
+    assert [(s.name, s.start_line, s.end_line) for s in parsed.symbols] == [("A", 3, 6), ("f", 4, 6)]
+
+
+def test_missing_parser_does_not_fail():
+    def missing(_name):
+        raise pack.CacheMissError("not downloaded")
+
+    fallback = LanguagePackParser(load=missing)
+    assert fallback.parse("swift", "func f() {}") is None
+    assert TreeSitterParser(fallback=fallback).parse("swift", "func f() {}") is None
+    assert fallback.parse("other", "x") is None
