@@ -255,6 +255,8 @@ type AskResponse = {
 
 `matched`는 `candidates` 중 뜻이 같은 질문을 찾은 경우로, 화면은 그 질문의 준비된 답변을 보여 줍니다. 서버가 임베딩을 쓰지 않으면 `matched`는 나오지 않습니다([ai.md](ai.md)의 A8).
 
+각 `step`의 `path`는 요청의 `path` 그대로입니다. `lines`는 근거가 `sources`의 첫 번째 코드(지금 보는 코드)에 있을 때만 주고, 다른 코드의 근거는 `evidence`에만 담습니다.
+
 근거를 못 찾으면 `noEvidence`를 돌려줍니다. 화면은 "답할 수 없다"고 알리고, 사용자가 원하면 `allowGuess: true`로 다시 보내 `guess`를 받아 "추정"으로 표시합니다.
 
 ## POST /api/interview/evaluate (FR-19)
