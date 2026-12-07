@@ -1,4 +1,4 @@
-import type { MapNode } from "./types";
+import type { InterviewItem, MapNode } from "./types";
 
 // 서버의 분석 결과와, 개발할 때 불러오는 결과 파일을 화면에 넣기 전에 형식을 확인한다.
 
@@ -27,13 +27,22 @@ function isNode(v: unknown, depth: number): v is MapNode {
   return v.children === undefined || (Array.isArray(v.children) && v.children.every((c) => isNode(c, depth + 1)));
 }
 
-/** 분석 결과(Analysis)에서 지도를 꺼낸다. 형식이 다르면 이유를 담아 던진다. */
-export function parseMap(data: unknown): MapNode {
+export type Result = { map: MapNode; interview: InterviewItem[] };
+
+const isItem = (v: unknown): v is InterviewItem =>
+  isObject(v) && typeof v.questionId === "string" && Array.isArray(v.path) && v.path.every((p) => typeof p === "string") &&
+  Array.isArray(v.points) && v.points.length > 0 &&
+  v.points.every((p) => isObject(p) && hasStrings(p, "label", "why", "follow") && Array.isArray(p.keywords) && p.keywords.every((k) => typeof k === "string"));
+
+/** 분석 결과(Analysis)에서 지도와 면접 항목을 꺼낸다. 지도 형식이 다르면 이유를 담아 던진다. */
+export function parseMap(data: unknown): Result {
   if (!isObject(data) || !isNode(data.map, 0) || data.map.id !== "root") throw new Error("분석 결과 형식이 아니에요.");
-  return data.map;
+  // 면접 항목은 없거나 형식이 달라도 지도는 열고, 면접관 모드만 숨긴다
+  const interview = Array.isArray(data.interview) && data.interview.every(isItem) ? data.interview : [];
+  return { map: data.map, interview };
 }
 
-export function parseResult(text: string): MapNode {
+export function parseResult(text: string): Result {
   let data: unknown;
   try {
     data = JSON.parse(text);

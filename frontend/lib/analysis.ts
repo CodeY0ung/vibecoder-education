@@ -1,6 +1,5 @@
 import { api } from "./api";
-import { parseMap } from "./loadResult";
-import type { MapNode } from "./types";
+import { parseMap, type Result } from "./loadResult";
 
 // 형식은 docs/specs/api.md의 AnalysisJob
 export type AnalysisJob = {
@@ -9,7 +8,7 @@ export type AnalysisJob = {
   queuePosition: number | null;
   step: number;
   error: string | null;
-  result: { map: unknown } | null;
+  result: { map: unknown; interview?: unknown } | null;
 };
 
 export type Project = { kind: "github"; url: string } | { kind: "zip"; name: string; data: Blob };
@@ -32,7 +31,7 @@ export async function waitForMap(
   job: AnalysisJob,
   onChange: (job: AnalysisJob) => void,
   stopped: () => boolean
-): Promise<MapNode | null> {
+): Promise<Result | null> {
   let current = job;
   while (!stopped()) {
     onChange(current);

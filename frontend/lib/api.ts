@@ -1,4 +1,4 @@
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8000";
 
 /** 백엔드 호출은 이 함수를 거친다. 오류는 사용자에게 보여 줄 문장을 담아 던진다. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {

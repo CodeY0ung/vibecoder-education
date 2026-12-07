@@ -71,3 +71,53 @@ export type Erd = { tables: ErdTable[]; relations: ErdRelation[] } | null;
 
 export type FlowStep = { kind: "action" | "function" | "data" | "screen"; title: string; detail: string; path?: string[] };
 export type Flow = { name: string; steps: FlowStep[] };
+
+/** 면접관 모드에서 묻는 질문 하나. 형식은 docs/specs/api.md의 InterviewItem */
+export type InterviewItem = {
+  questionId: string;
+  /** 그 질문이 있는 노드까지의 id (root 제외) */
+  path: string[];
+  points: { label: string; why: string; follow: string; keywords: string[] }[];
+};
+
+export type Me = { id: string; name: string; provider: "github" | "google" | "kakao"; githubRepoAccess: boolean };
+
+/** 서버가 코드를 보관하지 않아, 질문과 판정 요청에 관련 코드를 함께 보낸다 */
+export type Source = { path: string; startLine: number; source: string };
+
+export type AskRequest = {
+  question: string;
+  path: string[];
+  note: CodeNote | null;
+  sources: Source[];
+  allowGuess: boolean;
+  candidates: { questionId: string; q: string }[];
+};
+
+export type AskResponse = {
+  status: "matched" | "answered" | "guess" | "noEvidence";
+  answer: {
+    title: string;
+    steps: { say: string; path: string[]; lines?: [number, number]; evidence?: Evidence[] }[];
+    yourTurn?: string;
+  } | null;
+  matchedQuestionId: string | null;
+};
+
+export type EvaluateRequest = {
+  question: string;
+  points: { label: string; why: string }[];
+  answer: string;
+  sources: Source[];
+};
+
+export type EvaluateResponse = {
+  results: {
+    verdict: "used" | "mentioned" | "notUsed";
+    hit: boolean;
+    quote: string | null;
+    reason: string;
+    evidence: Evidence[];
+  }[];
+  followUp: string | null;
+};

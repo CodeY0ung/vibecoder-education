@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { replayTour } from "../tour/Tour";
 import type { User } from "../account/Login";
-import { parseResult } from "@/lib/loadResult";
+import { parseResult, type Result } from "@/lib/loadResult";
 import { cancelAnalysis, submitProject, waitForMap, type Project } from "@/lib/analysis";
 import { keep, zipFolder } from "@/lib/zipFolder";
 import type { MapNode } from "@/lib/types";
@@ -30,7 +30,7 @@ const AGREED_KEY = "vibeon-llm-agreed";
 export const DRAFT_KEY = "vibeon-draft";
 const LAYERS = ["전체 구조", "영역", "기능과 코드"];
 
-export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (map: MapNode) => void; user: User | null }) {
+export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (result: Result) => void; user: User | null }) {
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("github");
   const [url, setUrl] = useState("");
@@ -92,7 +92,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (m
       current.id = job.id;
       // 접수되는 사이에 취소했으면 서버의 작업도 지운다
       if (current.stopped) return void cancelAnalysis(job.id).catch(() => {});
-      const map = await waitForMap(
+      const result = await waitForMap(
         job,
         (state) => {
           setQueue(state.queuePosition ?? 0);
@@ -100,7 +100,7 @@ export function Start({ onDone, onLoad, user }: { onDone: () => void; onLoad: (m
         },
         () => current.stopped
       );
-      if (map) onLoad(map);
+      if (result) onLoad(result);
     } catch (e) {
       if (current.stopped) return;
       stop();

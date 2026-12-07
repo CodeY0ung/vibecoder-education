@@ -19,12 +19,30 @@ import { Erd } from "./map/Erd";
 import { Flow } from "./map/Flow";
 import { erd, flows } from "@/lib/mock/diagrams";
 import type { Step } from "@/lib/mock/answers";
-import type { CodeNote, MapNode } from "@/lib/types";
+import type { CodeNote, InterviewItem, MapNode, Me, Source } from "@/lib/types";
+import type { Result } from "@/lib/loadResult";
+import { api } from "@/lib/api";
 
 const KEY = "vibe-known";
 const LEVELS = ["전체 구조", "영역", "기능과 코드"];
 // 기능 흐름 지도는 두 단계다. 코드 단계는 기능 화면 안에서 넘긴다
 const FLOW_LEVELS = ["전체 구조", "기능 흐름"];
+
+// 서버의 한도: 코드 20개, 합쳐서 4만 자
+const MAX_SOURCES = 20;
+const MAX_SOURCE_CHARS = 40000;
+
+/** 서버에 함께 보낼 코드. 한도 안에서 앞에서부터 담는다. */
+function sourcesOf(nodes: MapNode[]): Source[] {
+  const out: Source[] = [];
+  let size = 0;
+  for (const { code } of nodes) {
+    if (!code || out.length === MAX_SOURCES || size + code.source.length > MAX_SOURCE_CHARS) continue;
+    size += code.source.length;
+    out.push({ path: code.path, startLine: code.startLine, source: code.source });
+  }
+  return out;
+}
 
 const mapHash = (path: string[]) => "#/map" + (path.length ? "/" + path.join("/") : "");
 
@@ -38,6 +56,9 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   // 한 번 연 면접은 코드를 보고 돌아와도 이어지도록 계속 둔다.
   const [interviewed, setInterviewed] = useState(false);
+  // 실제 분석 결과의 면접 항목. 예시 프로젝트를 볼 때는 쓰지 않는다
+  const [interview, setInterview] = useState<InterviewItem[]>([]);
+  const [loginFailed, setLoginFailed] = useState(false);
   useEffect(() => {
     if (hash === "#/interview") setInterviewed(true);
   }, [hash]);
@@ -54,7 +75,22 @@ export function App() {
     } catch {
       /* 저장된 값이 깨졌으면 빈 상태로 시작 */
     }
+    // 로그인에 실패하면 서버가 ?loginError=1을 붙여 돌려보낸다
+    if (new URLSearchParams(window.location.search).has("loginError")) {
+      setLoginFailed(true);
+      window.history.replaceState(null, "", window.location.pathname + "#/login");
+      setHash("#/login");
+    }
+    // 세션 쿠키가 있으면 로그인된 상태다. 401이면 손님으로 둔다
+    api<Me>("/api/me")
+      .then((me) => setUser({ nickname: me.name, provider: me.provider }))
+      .catch(() => {});
     return () => window.removeEventListener("hashchange", sync);
+  }, []);
+
+  const logout = useCallback(() => {
+    api<void>("/api/auth/logout", { method: "POST" }).catch(() => {});
+    setUser(null);
   }, []);
 
   const toggle = useCallback((id: string) => {
@@ -73,18 +109,21 @@ export function App() {
     openProject(null);
     go([]);
   }, [go]);
-  const load = useCallback((map: MapNode) => {
+  const load = useCallback(({ map, interview }: Result) => {
     openProject(map);
+    setInterview(interview);
     setInterviewed(false);
     go([]);
   }, [go]);
 
   const [, route, ...ids] = hash.split("/");
-  if (route === "login") return <Login onLogin={(u) => { setUser(u); window.location.hash = "#/"; }} />;
+  if (route === "login") return <Login failed={loginFailed} />;
   if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} />;
-  // 면접, ERD, 흐름, 질문 도우미, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
+  // ERD, 흐름, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
   const example = isExample();
-  const view = example || route === "summary" ? route : "map";
+  // 면접관 모드는 예시이거나, 분석 결과에 면접 항목이 있을 때 연다
+  const canInterview = example || interview.length > 0;
+  const view = example || route === "summary" || (route === "interview" && canInterview) ? route : "map";
   const interviewing = view === "interview";
 
   const found = trail(view === "map" ? ids : []);
@@ -106,7 +145,21 @@ export function App() {
   );
   // 음성 설명의 강조는 해당 화면에 있을 때만 적용한다.
   const focus = view === "map" && step?.path.join("/") === path.join("/") ? step : null;
-  const context = { path, note: view === "map" && node.code ? picked : null };
+  // 기능 화면은 코드가 단계에 있어, 고른 줄 해설이 어느 단계의 것인지로 지금 보는 코드를 안다
+  const steps = node.children?.filter((c) => c.code) ?? [];
+  const current = steps.find((c) => picked && c.code?.notes.includes(picked));
+  const context = { path, note: view === "map" && (node.code || current) ? picked : null };
+  const asked = example
+    ? null
+    : {
+        // 지금 보는 코드를 맨 앞에 둔다. 전체 구조에서는 기능마다 앞의 세 단계
+        sources: sourcesOf(
+          node.code ? [node] : depth === 0 ? (node.children ?? []).flatMap((f) => (f.children ?? []).slice(0, 3))
+            : [...(current ? [current] : []), ...steps.filter((c) => c !== current)]
+        ),
+        hints: [...node.questions.slice(0, 2).map((q) => q.q), "실패하면 사용자에게 무엇이 보여?"],
+      };
+  const sourcesFor = (where: string[]) => sourcesOf(where.length ? trail(where).at(-1)?.children ?? [] : []);
 
   return (
     <div className="shell" data-depth={view === "map" ? depth : 0} data-asking={asking && !interviewing}>
@@ -114,7 +167,7 @@ export function App() {
         <a className="brand" href="#">바이브온</a>
         <nav>
           <a href={mapHash([])} aria-current={view === "map" || view === "erd" || view === "flow" ? "page" : undefined}>지도</a>
-          {example && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
+          {canInterview && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
           <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 전 요약</a>
         </nav>
         {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
@@ -124,12 +177,12 @@ export function App() {
         {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => window.print()}>PDF로 저장</button>
         <BugReport />
-        {user ? <UserMenu user={user} onLogout={() => setUser(null)} /> : <a className="head-login" href="#/login">로그인</a>}
+        {user ? <UserMenu user={user} onLogout={logout} /> : <a className="head-login" href="#/login">로그인</a>}
       </header>
 
-      {example && (interviewed || interviewing) && (
+      {canInterview && (interviewed || interviewing) && (
         <div hidden={!interviewing}>
-          <Interview active={interviewing} go={go} />
+          <Interview active={interviewing} go={go} real={example ? null : interview} sourcesFor={sourcesFor} />
         </div>
       )}
 
@@ -212,7 +265,7 @@ export function App() {
       )}
 
       {/* 면접 중에는 답이 보이지 않도록 질문 도우미를 숨긴다. */}
-      {example && !interviewing && <Assistant open={asking} setOpen={setAsking} context={context} onStep={setStep} />}
+      {!interviewing && <Assistant open={asking} setOpen={setAsking} context={context} onStep={setStep} real={asked} />}
     </div>
   );
 }
