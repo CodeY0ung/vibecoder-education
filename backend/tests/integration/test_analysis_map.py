@@ -47,30 +47,36 @@ def leaf_answer(prompt: str) -> dict:
     return {"tech": "Python", "summary": "s", "pitch": "p", "why": WHY, "show_from": start, "show_to": end, "notes": notes}
 
 
+def step(names, name, passes="", step_id=None, label=None):
+    return {"id": step_id or name, "name": label or name, "candidate": names[name][0] if name in names else name, "passes": passes}
+
+
+ARCHITECTURE = {
+    "parts": [{"id": "db", "layer": 9, "name": "DB", "tech": "t", "summary": "s"},
+              {"id": "api", "layer": 2, "name": "서버", "tech": "t", "summary": "s"}],
+    "links": [{"from": "api", "to": "db", "label": "SQL"}, {"from": "api", "to": "ghost", "label": "없음"}],
+}
+
+
 class FakeLlm(LlmClient):
-    def __init__(self, leaf=leaf_answer):
-        self.requests, self.leaf = [], leaf
+    def __init__(self, leaf=leaf_answer, architecture=ARCHITECTURE):
+        self.requests, self.leaf, self.architecture = [], leaf, architecture
 
     async def generate(self, request):
         self.requests.append(request)
         if request.feature == "map-plan":
             names = listed(request.prompt)
-            features = [{"id": "Join Group!", "name": "참여", "candidate": names["join"][0]},
-                        {"id": "join-group", "name": "큰 함수", "candidate": names["huge"][0]},
-                        {"id": "ghost", "name": "없는 후보", "candidate": "c999"}]
-            data = {
-                "areas": [
-                    {"id": "api", "name": "요청", "features": [{"id": "entry", "name": "시작", "candidate": names["main"][0]}], "edges": []},
-                    {"id": "core", "name": "규칙", "features": features,
-                     "edges": [{"source": "Join Group!", "target": "join-group", "label": "부른다"},
-                               {"source": "Join Group!", "target": "ghost", "label": "없음"}]},
-                ],
-                "edges": [{"source": "api", "target": "core", "label": "호출"}, {"source": "api", "target": "db", "label": "저장"}],
-            }
+            join = [step(names, "main", "요청", "Start!"), step(names, "join", "인원", "join-group", "참여"),
+                    step(names, "huge", "", "join-group", "큰 함수"), step(names, "c999")]
+            data = {"features": [{"id": "Join Group!", "name": "모임 참여", "steps": join},
+                                 {"id": "again", "name": "다시", "steps": [step(names, "join")]},
+                                 {"id": "none", "name": "없음", "steps": [step(names, "c999")]}]}
         elif request.feature == "explain" and "설명할 코드" in request.prompt:
             data = self.leaf(request.prompt)
         elif request.feature == "explain":
             data = {"tech": "t", "summary": "s", "pitch": "p", "why": WHY}
+        elif request.feature == "architecture":
+            data = self.architecture
         else:
             data = {"tech": "Python", "summary": "s", "pitch": "모임 서비스입니다.", "why": WHY}
         return LlmReply(data=data, input_tokens=10, output_tokens=5)
@@ -90,13 +96,17 @@ def test_map_follows_the_api_conditions(tmp_path):
     data = MapNodeSchema.dump(build(tmp_path, client))
 
     assert data["id"] == "root" and data["name"] == "demo" and data["pitch"].endswith(rules.INTRO_BLANK)
-    assert data["edges"] == [{"from": "api", "to": "core", "label": "호출"}]
-    core = data["children"][1]
-    assert [c["id"] for c in core["children"]] == ["join-group", "join-group-2"]
-    assert core["edges"] == [{"from": "join-group", "to": "join-group-2", "label": "부른다"}]
-    assert all(15 <= c["pos"][axis] <= 85 for c in core["children"] for axis in "xy")
-    leaves = [leaf for area in data["children"] for leaf in area["children"]]
-    for leaf in leaves:
+    assert [(f["id"], f["flow"]) for f in data["children"]] == [("join-group", True), ("again", True)]
+    join = data["children"][0]
+    assert [c["id"] for c in join["children"]] == ["start", "join-group", "join-group-2"]
+    # main은 join이 정의된 모듈을 가져오지만 부르지 않으므로 두 연결 모두 추정이다
+    assert [(e["from"], e["to"], e["label"], e["guessed"]) for e in join["edges"]] == [
+        ("start", "join-group", "요청", True), ("join-group", "join-group-2", "인원", True),
+    ]
+    assert [p["layer"] for p in data["architecture"]["parts"]] == [2, 3]
+    assert data["architecture"]["links"] == [{"from": "api", "to": "db", "label": "SQL"}]
+    assert all(15 <= c["pos"][axis] <= 85 for c in join["children"] for axis in "xy")
+    for leaf in [leaf for feature in data["children"] for leaf in feature["children"]]:
         code = leaf["code"]
         shown = code["source"].split("\n")
         original = (tmp_path / code["path"]).read_text(encoding="utf-8").split("\n")
@@ -104,23 +114,30 @@ def test_map_follows_the_api_conditions(tmp_path):
         assert len(shown) <= 80
         last = code["startLine"] + len(shown) - 1
         assert all(code["startLine"] <= n["from"] <= n["to"] <= last for n in code["notes"])
-        assert "children" not in leaf
+        assert "children" not in leaf and "flow" not in leaf
     assert data["questions"] == [] and data["inferred"] is True
-    assert not any("test_main" in r.prompt for r in client.requests if "설명할 코드" in r.prompt)
+    explained = [r for r in client.requests if "설명할 코드" in r.prompt]
+    assert len(explained) == 3  # 두 기능이 같이 쓰는 join은 한 번만 설명한다
+    assert not any("test_main" in r.prompt for r in explained)
 
 
-def test_bad_notes_are_retried_with_high_effort_then_the_feature_is_dropped(tmp_path):
+def test_bad_notes_are_retried_with_high_effort_then_the_step_is_dropped(tmp_path):
     def bad(prompt):
         answer = leaf_answer(prompt)
-        if "기능 이름: 참여" in prompt:
+        if "단계 이름: 참여" in prompt:
             answer["notes"] = [{"from": 900, "to": 901, "title": "x", "body": "y"}]
         return answer
 
     client = FakeLlm(bad)
     data = MapNodeSchema.dump(build(tmp_path, client))
-    tried = [r.effort for r in client.requests if "기능 이름: 참여" in r.prompt]
+    tried = [r.effort for r in client.requests if "단계 이름: 참여" in r.prompt]
     assert tried == ["medium", "high"]
-    assert [c["name"] for c in data["children"][1]["children"]] == ["큰 함수"]
+    assert [[c["name"] for c in f["children"]] for f in data["children"]] == [["main", "큰 함수"]]
+
+
+def test_map_is_built_without_the_architecture_picture(tmp_path):
+    data = MapNodeSchema.dump(build(tmp_path, FakeLlm(architecture={"parts": [], "links": []})))
+    assert "architecture" not in data and data["children"]
 
 
 def test_fails_when_no_feature_can_be_explained(tmp_path):
@@ -150,9 +167,8 @@ def test_symbols_of_a_language_without_parser_come_from_the_model_and_are_checke
                 self.requests.append(request)
                 names = listed(request.prompt)
                 assert set(names) == {"join"}  # 이름이 그 줄에 없는 것은 버린다
-                feature = {"id": "join", "name": "참여", "candidate": names["join"][0]}
-                area = {"id": "core", "name": "규칙", "features": [feature], "edges": []}
-                return LlmReply(data={"areas": [area], "edges": []}, input_tokens=1, output_tokens=1)
+                feature = {"id": "join", "name": "참여", "steps": [step(names, "join")]}
+                return LlmReply(data={"features": [feature]}, input_tokens=1, output_tokens=1)
             return await super().generate(request)
 
     client = Supplement()

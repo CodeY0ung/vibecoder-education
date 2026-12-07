@@ -60,6 +60,24 @@ def build_candidates(outline: Outline, texts: Mapping[str, str]) -> tuple[Candid
     return tuple(found)
 
 
+def with_handlers(outline: Outline, found: tuple[Candidate, ...]) -> tuple[Candidate, ...]:
+    """파일당 후보 수에 밀려난 라우트 처리 함수를 더한다. 흐름을 이으려면 빠지면 안 된다."""
+    result = list(found)
+    taken = {(c.path, c.start_line) for c in result}
+    for item in outline.files:
+        if not showable(item):
+            continue
+        for route in item.routes:
+            near = [s for s in item.symbols if s.start_line - 4 <= route.line <= s.end_line and s.kind != "class"]
+            if not near:
+                continue
+            symbol = min(near, key=lambda s: s.end_line - s.start_line)
+            if (item.path, symbol.start_line) not in taken:
+                taken.add((item.path, symbol.start_line))
+                result.append(Candidate(f"c{len(result) + 1}", item.path, symbol.name, symbol.start_line, symbol.end_line))
+    return tuple(result)
+
+
 def numbered(text: str, start: int, end: int) -> str:
     lines = text.split("\n")
     return "\n".join(f"{n}| {lines[n - 1].rstrip(chr(13))}" for n in range(start, min(end, len(lines)) + 1))

@@ -4,10 +4,9 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-MAX_AREAS = 4
-MAX_FEATURES = 4  # 영역 하나의 기능 수
-MAX_LEAVES = 10
-MAX_NODES = 15  # 모든 노드에 질문이 있고 질문은 15개
+MAX_FEATURES = 5  # 기능 수
+MAX_STEPS = 5  # 기능 하나의 실행 단계 수
+MAX_PARTS = 6  # 전체 구조의 부품 수
 MAX_CODE_LINES = 80
 MIN_NOTES = 3
 MAX_NOTES = 5
@@ -33,6 +32,29 @@ class Edge:
     source: str
     target: str
     label: str
+    guessed: bool = False  # 코드에서 직접 호출을 확인하지 못한 연결
+
+
+@dataclass(frozen=True)
+class Part:
+    id: str
+    layer: int  # 1 화면, 2 서버, 3 저장소와 외부 서비스
+    name: str
+    tech: str
+    summary: str
+
+
+@dataclass(frozen=True)
+class Link:
+    source: str
+    target: str
+    label: str
+
+
+@dataclass(frozen=True)
+class Architecture:
+    parts: tuple[Part, ...]
+    links: tuple[Link, ...]
 
 
 @dataclass(frozen=True)
@@ -63,6 +85,8 @@ class MapNode:
     children: tuple["MapNode", ...] | None = None
     edges: tuple[Edge, ...] | None = None
     code: CodeBlock | None = None
+    flow: bool | None = None  # 하위 노드가 실행 순서인 기능
+    architecture: Architecture | None = None  # 최상위 노드에만
     questions: tuple[()] = ()  # 질문은 A6에서 만든다
     inferred: bool = True  # 근거 검증(A5) 전의 설명은 모두 추정이다
 
@@ -90,14 +114,14 @@ def node_id(wanted: str, fallback: str, used: set[str]) -> str:
     return result
 
 
-def edges_between(raw: Iterable[tuple[str, str, str]], ids: dict[str, str]) -> tuple[Edge, ...]:
-    """raw의 id를 실제 id로 바꾸고, 형제가 아닌 연결과 중복은 버린다."""
-    found: dict[tuple[str, str], Edge] = {}
-    for source, target, label in raw:
-        a, b = ids.get(source), ids.get(target)
-        if a and b and a != b and label.strip() and (a, b) not in found and (b, a) not in found:
-            found[(a, b)] = Edge(a, b, label.strip())
-    return tuple(found.values())
+def architecture(parts: Sequence[Part], links: Sequence[Link]) -> Architecture:
+    """층은 1~3으로 맞추고, 없는 부품을 가리키는 연결은 버린다."""
+    kept = [Part(p.id, min(max(p.layer, 1), 3), p.name, p.tech, p.summary) for p in parts[:MAX_PARTS]]
+    ids = {p.id for p in kept}
+    if len(kept) < 2 or len(ids) != len(kept):
+        raise ValueError("부품이 둘 미만이거나 id가 겹침")
+    joined = tuple(l for l in links if l.source in ids and l.target in ids and l.source != l.target)
+    return Architecture(tuple(sorted(kept, key=lambda p: p.layer)), joined)
 
 
 def window(start: int, end: int, show_from: int, show_to: int) -> tuple[int, int]:

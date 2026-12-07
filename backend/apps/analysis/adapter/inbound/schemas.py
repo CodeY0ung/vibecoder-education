@@ -32,6 +32,26 @@ class EdgeSchema(_Part):
     source: str = Field(serialization_alias="from")
     target: str = Field(serialization_alias="to")
     label: str
+    guessed: bool
+
+
+class PartSchema(_Part):
+    id: str
+    layer: int
+    name: str
+    tech: str
+    summary: str
+
+
+class LinkSchema(_Part):
+    source: str = Field(serialization_alias="from")
+    target: str = Field(serialization_alias="to")
+    label: str
+
+
+class ArchitectureSchema(_Part):
+    parts: list[PartSchema]
+    links: list[LinkSchema]
 
 
 class NoteSchema(_Part):
@@ -59,6 +79,8 @@ class MapNodeSchema(_Part):
     children: list["MapNodeSchema"] | None = None
     edges: list[EdgeSchema] | None = None
     code: CodeSchema | None = None
+    flow: bool | None = None
+    architecture: ArchitectureSchema | None = None
     questions: list[Any]
     inferred: bool
 

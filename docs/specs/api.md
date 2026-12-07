@@ -182,7 +182,13 @@ type MapNode = {
   why?: { choice: string; alternative: string; limit: string };
   pos: { x: number; y: number };       // 부모 지도 위의 위치 0~100
   children?: MapNode[];
-  edges?: { from: string; to: string; label: string }[];
+  edges?: { from: string; to: string; label: string;
+            guessed?: boolean }[];             // 코드에서 직접 호출을 확인하지 못한 연결
+  flow?: boolean;                      // 하위 노드가 실행 순서인 기능
+  architecture?: {                     // 최상위 노드에만. layer 1 화면, 2 서버, 3 저장소와 외부 서비스
+    parts: { id: string; layer: number; name: string; tech: string; summary: string }[];
+    links: { from: string; to: string; label: string }[];
+  };
   code?: { path: string; startLine: number; source: string;
            notes: { from: number; to: number; title: string; body: string }[] };
   questions: { id: string; q: string; weak: string; strong: string; followUp?: string;
@@ -195,11 +201,11 @@ type MapNode = {
 화면이 깨지지 않으려면 분석 결과가 지켜야 하는 조건입니다.
 
 1. 맨 위 노드의 `id`는 `root`이고, 그 `pitch`가 요약 화면의 1분 소개입니다.
-2. 깊이는 세 단계까지입니다: 전체 구조(root) → 영역 → 기능.
+2. 깊이는 세 단계까지입니다: 전체 구조(root) → 기능(`flow: true`) → 실행 단계. 기능의 `children`은 실행 순서이고, `edges`는 앞 단계에서 다음 단계로 넘기는 것입니다.
 3. 노드 `id`는 영문 소문자, 숫자, `-`만 쓰고 형제끼리 겹치지 않습니다. 질문 `id`는 지도 전체에서 겹치지 않습니다.
-4. 중간 노드는 `children`(2~6개 권장), 맨 아래 노드는 `code`를 가집니다.
+4. 기능은 1~5개, 기능의 단계는 1~5개입니다. 맨 아래 노드(단계)는 `code`를 가집니다. 여러 기능이 같은 코드를 보여 줄 수 있습니다.
 5. `code.notes`는 1개 이상이고, 줄 번호는 `source` 범위 안이며 서로 겹치지 않습니다.
-6. 모든 노드에 질문이 1개 이상 있고, 전체 질문은 15개입니다(FR-10).
+6. 전체 질문은 15개이며(FR-10), root와 기능에만 둡니다. root와 모든 기능에 1개 이상 있고, 단계의 `questions`는 빈 배열입니다.
 7. `edges`의 `from`, `to`는 같은 노드의 자식 `id`입니다.
 8. `pos`는 블록이 겹치지 않게 15~85 사이에 둡니다.
 9. `evidence`가 없는 설명은 `inferred: true`입니다. 근거의 파일과 줄은 실제 저장소에 있어야 합니다.
