@@ -49,7 +49,7 @@ class MapBuilder:
 
     async def build(
         self, folder: Path, outline: Outline, name: str, on_step: Callable[[int], None] = lambda _: None
-    ) -> rules.MapNode:
+    ) -> tuple[rules.MapNode, tuple[rules.InterviewItem, ...]]:
         texts = {item.path: (folder / item.path).read_text(encoding="utf-8") for item in outline.files}
         outline = await self._supplement(outline, texts)
         found = snippets.build_units(outline, texts)
@@ -63,12 +63,14 @@ class MapBuilder:
 
         blueprint = asyncio.create_task(self._architecture(context))
         try:
-            traced = await asyncio.gather(*(self._feature(f, outline, found, links, texts) for f in features))
-            built = [node for node in traced if node is not None]
+            share = rules.question_share(len(features))
+            traced = await asyncio.gather(*(self._feature(f, outline, found, links, texts, share) for f in features))
+            built = [node for node, _ in (t for t in traced if t is not None)]
+            items = [item for _, item in (t for t in traced if t is not None)]
             if not built:
                 raise LlmFailed(_UNUSABLE)
-            root = await self._root(name, texts, built)
-            return replace(root, architecture=await blueprint)
+            root, more = await self._root(name, texts, built, rules.INTERVIEW_ITEMS - len(items))
+            return replace(root, architecture=await blueprint), (*items, *more)
         finally:
             blueprint.cancel()  # 이미 끝났으면 아무 일도 없다
 
@@ -186,8 +188,8 @@ class MapBuilder:
 
     async def _feature(
         self, feature: _Feature, outline: Outline, found: tuple[Candidate, ...], links: tuple[Link, ...],
-        texts: Mapping[str, str],
-    ) -> rules.MapNode | None:
+        texts: Mapping[str, str], share: int,
+    ) -> tuple[rules.MapNode, rules.InterviewItem] | None:
         bundle = neighbourhood(feature.starts, outline, found, links, texts, TRACE_CHARS)
         inside = {c.id for c in bundle}
         wiring = "\n".join(
@@ -210,8 +212,11 @@ class MapBuilder:
                 f"- {c.name}: {c.summary}" + (f" (갈림길: {'; '.join(c.io.branches)})" if c.io.branches else "")
                 for c in children
             )
-            talk = await self._talk(
-                "explain", prompts.FEATURE_SYSTEM, f"기능 이름: {feature.name}\n\n## 코드에서 확인한 단계\n{described}"
+            about = f"기능 이름: {feature.name}\n\n## 코드에서 확인한 단계\n{described}"
+            # 설명과 질문은 같은 단계 목록만 보므로 함께 부른다
+            talk, (questions, items) = await asyncio.gather(
+                self._talk("explain", prompts.FEATURE_SYSTEM, about),
+                self._questions(feature.id, (feature.id,), about, share, 1, ()),
             )
         except LlmFailed as error:  # 한 기능이 실패해도 나머지 지도는 만든다
             logger.warning("feature failed: %s", error)  # 우리가 만든 안내 문장이라 코드가 섞이지 않는다
@@ -220,6 +225,46 @@ class MapBuilder:
             id=feature.id, name=feature.name, tech=talk["tech"], summary=talk["summary"],
             pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]), pos=rules.Position(50, 50),
             why=rules.Why(**talk["why"]), children=children, edges=edges, segments=segments, flow=True,
+            questions=questions,
+        ), items[0]
+
+    async def _questions(
+        self, node: str, path: tuple[str, ...], about: str, count: int, picks: int, made: tuple[str, ...]
+    ) -> tuple[tuple[rules.Question, ...], tuple[rules.InterviewItem, ...]]:
+        """질문 count개와, 그중 처음 picks개의 면접 항목."""
+        taken = {rules.same_question(q) for q in made}
+
+        def parse(data: dict[str, Any]) -> tuple[tuple[rules.Question, ...], tuple[rules.InterviewItem, ...]]:
+            questions: list[rules.Question] = []
+            items: list[rules.InterviewItem] = []
+            seen = set(taken)
+            for raw in data["questions"]:
+                texts = [raw["q"].strip(), raw["weak"].strip(), raw["strong"].strip()]
+                same = rules.same_question(texts[0])
+                if not all(texts) or same in seen or len(questions) == count:
+                    continue
+                seen.add(same)
+                question = rules.Question(f"{node}-q{len(questions) + 1}", *texts, raw["followUp"].strip() or None)
+                questions.append(question)
+                points = tuple(
+                    rules.Point(p["label"].strip(), p["why"].strip(), p["follow"].strip(), rules.keywords(p["keywords"]))
+                    for p in raw["points"]
+                )
+                points = tuple(p for p in points if p.label and p.why and p.follow and p.keywords)[:3]
+                if len(items) < picks and len(points) >= 2:
+                    items.append(rules.InterviewItem(question.id, path, points))
+            if len(questions) < count:
+                raise ValueError(f"서로 다른 질문이 {count}개보다 적음")
+            if len(items) < picks:
+                raise ValueError(f"points가 2~3개인 질문이 {picks}개보다 적음")
+            return tuple(questions), tuple(items)
+
+        listed = "\n".join(f"- {q}" for q in made) or "(없음)"
+        prompt = (
+            f"질문 수: {count}\npoints를 채울 질문: 처음 {picks}개\n\n{about}\n\n## 이미 만든 질문\n{listed}"
+        )
+        return await self._ask(
+            "questions", prompts.QUESTION_SYSTEM, prompt, prompts.QUESTION_SCHEMA, "medium", parse, again="medium"
         )
 
     async def _talk(self, feature: str, system: str, prompt: str) -> dict[str, Any]:
@@ -254,7 +299,9 @@ class MapBuilder:
             logger.warning("architecture failed")
             return None
 
-    async def _root(self, name: str, texts: Mapping[str, str], features: list[rules.MapNode]) -> rules.MapNode:
+    async def _root(
+        self, name: str, texts: Mapping[str, str], features: list[rules.MapNode], picks: int
+    ) -> tuple[rules.MapNode, tuple[rules.InterviewItem, ...]]:
         features = [replace(feature, pos=pos) for feature, pos in zip(features, rules.grid(len(features)))]
         readme = sorted(
             (p for p in texts if languages.is_readme(PurePosixPath(p))), key=lambda p: (p.count("/"), p)
@@ -263,12 +310,19 @@ class MapBuilder:
             f"저장소 이름: {name}\n\n## README 앞부분\n{texts[readme[0]][:README_CHARS] if readme else '(없음)'}\n\n"
             + "\n\n".join(f"## {f.name}\n기술: {f.tech}\n{f.summary}\n{f.pitch}" for f in features)
         )
-        talk = await self._talk("intro", prompts.ROOT_SYSTEM, prompt)
+        made = tuple(q.q for f in features for q in f.questions)
+        about = "프로젝트 전체에 대한 질문을 만든다. 기능 하나가 아니라 구조, 기술 선택, 기능 사이의 관계를 묻는다.\n\n" + "\n\n".join(
+            f"## {f.name}\n기술: {f.tech}\n{f.summary}\n약점: {f.why.limit if f.why else ''}" for f in features
+        )
+        talk, (questions, items) = await asyncio.gather(
+            self._talk("intro", prompts.ROOT_SYSTEM, prompt),
+            self._questions("root", (), about, rules.MAX_QUESTIONS - len(made), picks, made),
+        )
         return rules.MapNode(
             id="root", name=name, tech=talk["tech"], summary=talk["summary"],
             pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]) + f"\n\n{rules.INTRO_BLANK}",
-            pos=rules.Position(50, 50), why=rules.Why(**talk["why"]), children=tuple(features),
-        )
+            pos=rules.Position(50, 50), why=rules.Why(**talk["why"]), children=tuple(features), questions=questions,
+        ), items
 
 
 def _flow(

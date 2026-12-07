@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 
 from apps.analysis.domain.errors import InvalidSource
-from apps.analysis.domain.map import MapNode
+from apps.analysis.domain.map import InterviewItem, MapNode
 
 Status = Literal["queued", "running", "done", "failed"]
 
@@ -37,7 +37,7 @@ class Analysis:
     created_at: datetime
     source: AnalysisSource
     map: MapNode
-    interview: tuple[()] = ()  # 면접 항목은 A6에서 만든다
+    interview: tuple[InterviewItem, ...] = ()
 
 
 @dataclass

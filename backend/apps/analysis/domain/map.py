@@ -12,6 +12,9 @@ HARD_FAILURE_STEPS = 4  # 실패 길은 따로 세어 성공 길이 길어도 �
 MAX_PARTS = 6  # 전체 구조의 부품 수
 MAX_CODE_LINES = 80
 MAX_NOTES = 5
+MAX_QUESTIONS = 15  # 지도 전체의 질문 수 (FR-10)
+INTERVIEW_ITEMS = 6  # 면접관 모드에서 묻는 질문 수
+MAX_KEYWORDS = 5
 # 코드로 알 수 없는 동기와 역할은 지어내지 않고 본인이 채우게 둔다
 INTRO_BLANK = "만든 이유는 [직접 채우기]이고, 제가 맡은 역할은 [직접 채우기]입니다."
 
@@ -93,6 +96,33 @@ class Io:
 
 
 @dataclass(frozen=True)
+class Question:
+    id: str
+    q: str
+    weak: str  # 흔히 나오는 얕은 답변
+    strong: str  # 현업자가 납득하는 답변
+    follow_up: str | None = None
+    inferred: bool = True  # 근거 검증(A5) 전의 답변은 추정이다
+
+
+@dataclass(frozen=True)
+class Point:
+    """면접 답변에서 짚어야 하는 핵심."""
+
+    label: str
+    why: str
+    follow: str  # 빠졌을 때의 꼬리 질문
+    keywords: tuple[str, ...]  # 판정 요청이 실패했을 때 화면이 쓰는 낱말
+
+
+@dataclass(frozen=True)
+class InterviewItem:
+    question_id: str
+    path: tuple[str, ...]  # 질문이 있는 노드까지의 id (root 제외)
+    points: tuple[Point, ...]
+
+
+@dataclass(frozen=True)
 class MapNode:
     id: str
     name: str
@@ -108,8 +138,24 @@ class MapNode:
     architecture: Architecture | None = None  # 최상위 노드에만
     segments: tuple[Segment, ...] | None = None  # 기능에만
     io: Io | None = None  # 단계에만
-    questions: tuple[()] = ()  # 질문은 A6에서 만든다
+    questions: tuple[Question, ...] = ()  # root와 기능에만
     inferred: bool = True  # 근거 검증(A5) 전의 설명은 모두 추정이다
+
+
+def question_share(features: int) -> int:
+    """기능 하나에 두는 질문 수. 남는 질문은 전체(root)에 둔다."""
+    return {1: 6, 2: 5, 3: 4, 4: 3}.get(features, 2)
+
+
+def keywords(words: Iterable[str]) -> tuple[str, ...]:
+    """소문자, 공백 없음, 겹치지 않게."""
+    cleaned = (re.sub(r"\s+", "", word).lower() for word in words)
+    return tuple(dict.fromkeys(word for word in cleaned if len(word) >= 2))[:MAX_KEYWORDS]
+
+
+def same_question(text: str) -> str:
+    """겹치는 질문을 찾을 때 견주는 모양."""
+    return re.sub(r"[\W_]+", "", text).lower()
 
 
 def grid(count: int) -> list[Position]:

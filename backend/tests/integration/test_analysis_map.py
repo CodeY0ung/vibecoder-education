@@ -78,9 +78,23 @@ ARCHITECTURE = {
 }
 
 
+def question_answer(prompt):
+    """달라는 수만큼 만들고, 같은 질문과 빈 질문을 하나씩 끼운다."""
+    count = int(re.search(r"질문 수: (\d+)", prompt).group(1))
+    kind = "전체" if "프로젝트 전체" in prompt else "기능"
+    point = {"label": "핵심", "why": "이유", "follow": "꼬리", "keywords": ["Row Lock", "잠금", " "]}
+    made = [
+        {"q": f"{kind} 질문 {n}?", "weak": "얕은 답", "strong": "좋은 답", "followUp": "" if n == 1 else "이어서?",
+         "points": [point, {**point, "label": "둘째"}, {**point, "keywords": []}]}
+        for n in range(1, count + 1)
+    ]
+    return {"questions": [made[0], {**made[0], "q": f"{kind}  질문 1"}, {**made[0], "q": " "}, *made[1:]]}
+
+
 class FakeLlm(LlmClient):
-    def __init__(self, trace=trace_answer, talk=TALK, architecture=ARCHITECTURE):
+    def __init__(self, trace=trace_answer, talk=TALK, architecture=ARCHITECTURE, questions=question_answer):
         self.requests, self.trace, self.talk, self.architecture = [], trace, talk, architecture
+        self.questions = questions
 
     async def generate(self, request):
         self.requests.append(request)
@@ -92,6 +106,8 @@ class FakeLlm(LlmClient):
             data = self.trace(request.prompt)
         elif request.feature == "architecture":
             data = self.architecture
+        elif request.feature == "questions":
+            data = self.questions(request.prompt)
         else:
             data = self.talk
         return LlmReply(data=data, input_tokens=10, output_tokens=5)
@@ -103,7 +119,41 @@ def build(tmp_path, client, sources=SOURCES):
         (tmp_path / name).write_text(text, encoding="utf-8")
     outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(sources)), Event())
     builder = MapBuilder(LlmGateway(client, 200_000, 4, 10))
-    return asyncio.run(builder.build(tmp_path, outline, "demo"))
+    return asyncio.run(builder.build(tmp_path, outline, "demo"))[0]
+
+
+def test_fifteen_questions_and_six_interview_items(tmp_path):
+    client = FakeLlm()
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    root, interview = asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+    data = MapNodeSchema.dump(root)
+    [feature] = data["children"]
+
+    # 기능이 하나면 기능에 6개, 전체에 9개. 단계에는 없다
+    assert [q["id"] for q in feature["questions"]] == [f"join-group-q{n}" for n in range(1, 7)]
+    assert [q["id"] for q in data["questions"]] == [f"root-q{n}" for n in range(1, 10)]
+    assert all(leaf["questions"] == [] for leaf in feature["children"])
+    assert [q["q"] for q in feature["questions"]][:2] == ["기능 질문 1?", "기능 질문 2?"]  # 같은 질문과 빈 질문은 버린다
+    assert "followUp" not in feature["questions"][0] and feature["questions"][1]["followUp"] == "이어서?"
+    # 전체 질문을 만들 때 기능의 질문을 알려 준다
+    asked = [r.prompt for r in client.requests if r.feature == "questions"]
+    assert any("- 기능 질문 3?" in prompt and "질문 수: 9" in prompt for prompt in asked)
+
+    assert [(i.question_id, i.path) for i in interview] == [
+        ("join-group-q1", ("join-group",)), *[(f"root-q{n}", ()) for n in range(1, 6)],
+    ]
+    # 낱말이 없는 핵심은 버리고, 낱말은 소문자에 공백 없이
+    assert [(p.label, p.keywords) for p in interview[0].points] == [("핵심", ("rowlock", "잠금")), ("둘째", ("rowlock", "잠금"))]
+
+
+def test_too_few_questions_are_asked_again_once_then_the_feature_is_dropped(tmp_path):
+    client = FakeLlm(questions=lambda prompt: {"questions": []})
+    with pytest.raises(LlmFailed):
+        build(tmp_path, client)
+    assert len([r for r in client.requests if r.feature == "questions"]) == 2
 
 
 def test_map_follows_the_api_conditions(tmp_path):
@@ -134,7 +184,7 @@ def test_map_follows_the_api_conditions(tmp_path):
         assert "children" not in leaf and "flow" not in leaf
     assert [p["layer"] for p in data["architecture"]["parts"]] == [2, 3]
     assert data["architecture"]["links"] == [{"from": "api", "to": "db", "label": "SQL"}]
-    assert data["questions"] == [] and data["inferred"] is True
+    assert data["inferred"] is True
     assert not any("test_main" in r.prompt for r in client.requests if r.feature == "trace")
 
 
@@ -213,7 +263,8 @@ def test_upload_job_ends_done_with_the_analysis(tmp_path):
     assert (job.status, job.step, job.error, folders) == ("done", 2, None, [])
     data = AnalysisSchema.dump(job.result)
     assert data["source"] == {"type": "zip", "name": "demo.zip", "url": None, "private": True}
-    assert data["map"]["name"] == "demo" and data["interview"] == [] and "createdAt" in data
+    assert data["map"]["name"] == "demo" and len(data["interview"]) == 6 and "createdAt" in data
+    assert data["interview"][0]["questionId"] == "join-group-q1" and len(data["interview"][0]["points"]) == 2
 
 
 @pytest.mark.parametrize("start, end, noted, expected", [

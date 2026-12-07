@@ -20,7 +20,7 @@ from apps.analysis.domain.rate_limit import RateLimit
 
 logger = logging.getLogger(__name__)
 
-# 질문(A6)이 붙기 전까지, 지도 생성기를 끼우지 않은 설정에서는 이 안내로 끝난다.
+# 지도 생성기를 끼우지 않은 설정에서는 이 안내로 끝난다.
 NOT_READY = "저장소는 읽었지만 지도 생성은 아직 준비 중입니다."
 TIMED_OUT = "분석 시간이 제한을 넘었습니다. 더 작은 저장소로 다시 시도해 주세요."
 UNEXPECTED = "분석 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
@@ -183,14 +183,14 @@ class JobService:
 
         repository = job.repository
         name = repository.name if repository else job.source_name.removesuffix(".zip")
-        root = await mapper.build(folder, outline, name, on_step=advance)
+        root, interview = await mapper.build(folder, outline, name, on_step=advance)
         source = AnalysisSource(
             type="github" if repository else "zip",
             name=name if repository else job.source_name,
             url=f"https://github.com/{repository.owner}/{repository.name}" if repository else None,
             private=repository is None,
         )
-        job.result = Analysis(id=job.id, created_at=datetime.now(UTC), source=source, map=root)
+        job.result = Analysis(id=job.id, created_at=datetime.now(UTC), source=source, map=root, interview=interview)
         job.status = "done"
         job.finished_at = self._clock()
 

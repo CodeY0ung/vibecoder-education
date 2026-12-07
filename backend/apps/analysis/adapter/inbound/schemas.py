@@ -61,6 +61,28 @@ class NoteSchema(_Part):
     body: str
 
 
+class QuestionSchema(_Part):
+    id: str
+    q: str
+    weak: str
+    strong: str
+    follow_up: str | None = None
+    inferred: bool
+
+
+class PointSchema(_Part):
+    label: str
+    why: str
+    follow: str
+    keywords: list[str]
+
+
+class InterviewItemSchema(_Part):
+    question_id: str
+    path: list[str]
+    points: list[PointSchema]
+
+
 class CodeSchema(_Part):
     path: str
     start_line: int
@@ -96,7 +118,7 @@ class MapNodeSchema(_Part):
     architecture: ArchitectureSchema | None = None
     segments: list[SegmentSchema] | None = None
     io: IoSchema | None = None
-    questions: list[Any]
+    questions: list[QuestionSchema]
     inferred: bool
 
     @classmethod
@@ -117,7 +139,7 @@ class AnalysisSchema(_Part):
     created_at: datetime
     source: SourceSchema
     map: MapNodeSchema
-    interview: list[Any]
+    interview: list[InterviewItemSchema]
 
     @classmethod
     def dump(cls, analysis: Analysis) -> dict[str, Any]:

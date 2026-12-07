@@ -46,10 +46,8 @@ def get_map_builder() -> MapBuilder:
 @lru_cache(maxsize=1)
 def get_job_service() -> JobService:
     limits = Limits()
-    # 질문(A6) 전의 결과는 api.md의 조건을 채우지 못하므로 개발 설정에서만 돌려준다
-    mapper = get_map_builder() if get_settings().llm_provider == "claude-cli" else None
     return JobService(
-        mapper=mapper,
+        mapper=get_map_builder(),
         source=GitHubSource(limits, token=get_settings().github_token),
         extractor=ZipExtractor(limits),
         outliner=OutlineBuilder(TreeSitterParser(fallback=LanguagePackParser())),
