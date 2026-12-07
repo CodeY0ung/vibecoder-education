@@ -5,8 +5,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from threading import Event
+from typing import TypeVar
 from uuid import uuid4
 
+from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import ArchiveExtractor, RepositorySource, Workspace
 from apps.analysis.domain.errors import AnalysisError, JobNotFound, QueueFull
 from apps.analysis.domain.job import Collection, Job, parse_repository_url
@@ -22,8 +24,10 @@ UNEXPECTED = "분석 중 문제가 생겼습니다. 잠시 후 다시 시도해 
 ARCHIVE_NAME = "upload.zip"
 SOURCE_DIR = "source"
 
+Result = TypeVar("Result")
 
-async def _in_thread(function: Callable[[], Collection], stop: Event) -> Collection:
+
+async def _in_thread(function: Callable[[], Result], stop: Event) -> Result:
     """취소되면 스레드가 멈춘 뒤에 돌아온다. 그래야 폴더를 지우는 동안 파일이 새로 생기지 않는다."""
     task = asyncio.ensure_future(asyncio.to_thread(function))
     try:
@@ -40,12 +44,14 @@ class JobService:
         self,
         source: RepositorySource,
         extractor: ArchiveExtractor,
+        outliner: OutlineBuilder,
         workspace: Workspace,
         limits: Limits,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._source = source
         self._extractor = extractor
+        self._outliner = outliner
         self._workspace = workspace
         self.limits = limits
         self._clock = clock
@@ -140,7 +146,12 @@ class JobService:
         try:
             async with asyncio.timeout(self.limits.job_seconds):
                 collection = await self._collect(job)
-            logger.info("collected job=%s files=%d sources=%d", job.id, len(collection.files), collection.source_files)
+                logger.info("collected job=%s files=%d sources=%d", job.id, len(collection.files), collection.source_files)
+                stop = Event()
+                folder = self._workspace.create(job.id) / SOURCE_DIR
+                outline = await _in_thread(lambda: self._outliner.build(folder, collection.files, stop), stop)
+                job.step = 1
+            logger.info("outlined job=%s files=%d selected=%d", job.id, len(outline.files), len(outline.selected))
             self._fail(job, NOT_READY)
         except TimeoutError:
             self._fail(job, TIMED_OUT)

@@ -13,8 +13,10 @@ from fastapi.testclient import TestClient
 
 from apps.analysis.adapter.outbound.github_source import GitHubSource
 from apps.analysis.adapter.outbound.temp_workspace import TempWorkspace
+from apps.analysis.adapter.outbound.tree_sitter_parser import TreeSitterParser
 from apps.analysis.adapter.outbound.zip_extractor import ZipExtractor
 from apps.analysis.app.job_service import NOT_READY, TIMED_OUT, JobService
+from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import RepositorySource
 from apps.analysis.dependencies import get_job_service
 from apps.analysis.domain.errors import (
@@ -78,7 +80,12 @@ class Clock:
 def make_service(tmp_path, source=None, limits=Limits(), clock=None):
     workspace = TempWorkspace(tmp_path / "jobs")
     service = JobService(
-        source or FakeSource(), ZipExtractor(limits), workspace, limits, **({"clock": clock} if clock else {})
+        source or FakeSource(),
+        ZipExtractor(limits),
+        OutlineBuilder(TreeSitterParser()),
+        workspace,
+        limits,
+        **({"clock": clock} if clock else {}),
     )
     return service, workspace
 
@@ -177,7 +184,7 @@ def test_queue_positions_and_capacity(tmp_path):
             service.reserve_upload()
         source.released.set()
         await settle(service)
-        assert {(job.status, job.error) for job in jobs} == {("failed", NOT_READY)}
+        assert {(job.status, job.error, job.step) for job in jobs} == {("failed", NOT_READY, 1)}
         assert workspace.job_ids() == []
 
     asyncio.run(scenario())
