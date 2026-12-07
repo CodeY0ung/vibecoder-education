@@ -1,0 +1,209 @@
+"""분석 작업의 접수, 대기열, 실행, 삭제. 상태는 이 프로세스의 메모리에만 둔다."""
+import asyncio
+import logging
+import time
+from collections.abc import Callable
+from pathlib import Path
+from threading import Event
+from uuid import uuid4
+
+from apps.analysis.app.ports.output import ArchiveExtractor, RepositorySource, Workspace
+from apps.analysis.domain.errors import AnalysisError, JobNotFound, QueueFull
+from apps.analysis.domain.job import Collection, Job, parse_repository_url
+from apps.analysis.domain.limits import Limits
+
+logger = logging.getLogger(__name__)
+
+# 지도 생성(A2~A6)이 붙기 전까지 수집을 마친 작업은 이 안내로 끝난다.
+NOT_READY = "저장소는 읽었지만 지도 생성은 아직 준비 중입니다."
+TIMED_OUT = "분석 시간이 제한을 넘었습니다. 더 작은 저장소로 다시 시도해 주세요."
+UNEXPECTED = "분석 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
+
+ARCHIVE_NAME = "upload.zip"
+SOURCE_DIR = "source"
+
+
+async def _in_thread(function: Callable[[], Collection], stop: Event) -> Collection:
+    """취소되면 스레드가 멈춘 뒤에 돌아온다. 그래야 폴더를 지우는 동안 파일이 새로 생기지 않는다."""
+    task = asyncio.ensure_future(asyncio.to_thread(function))
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        stop.set()
+        await asyncio.wait([task])
+        task.exception()  # 중단 때문에 난 오류는 버린다
+        raise
+
+
+class JobService:
+    def __init__(
+        self,
+        source: RepositorySource,
+        extractor: ArchiveExtractor,
+        workspace: Workspace,
+        limits: Limits,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._source = source
+        self._extractor = extractor
+        self._workspace = workspace
+        self.limits = limits
+        self._clock = clock
+        self._jobs: dict[str, Job] = {}
+        self._reserved: set[str] = set()  # 접수 중이라 아직 id를 알려 주지 않은 작업
+        self._waiting: list[str] = []
+        self._tasks: dict[str, asyncio.Task[None]] = {}
+
+    # 접수
+
+    async def submit_repository(self, url: str, logged_in: bool) -> Job:
+        repository = parse_repository_url(url)
+        self._check_capacity()
+        await self._source.check(repository, logged_in)
+        job_id = self._reserve()
+        job = Job(id=job_id, source_name=repository.name, repository=repository)
+        self._enqueue(job)
+        return job
+
+    def reserve_upload(self) -> tuple[str, Path]:
+        """업로드를 받기 전에 자리와 폴더를 잡는다. 끝나면 submit_upload나 discard를 부른다."""
+        job_id = self._reserve()
+        return job_id, self._workspace.create(job_id) / ARCHIVE_NAME
+
+    async def submit_upload(self, job_id: str, name: str) -> Job:
+        folder = self._workspace.create(job_id)
+        collection = await self._extract(folder, strip_root=False)
+        job = Job(id=job_id, source_name=name, repository=None, collection=collection)
+        self._enqueue(job)
+        return job
+
+    def discard(self, job_id: str) -> None:
+        self._reserved.discard(job_id)
+        self._workspace.remove(job_id)
+
+    def _check_capacity(self) -> None:
+        occupied = len(self._reserved) + len(self._waiting) + len(self._tasks)
+        if occupied >= self.limits.running_jobs + self.limits.queued_jobs:
+            raise QueueFull("지금은 대기 중인 분석이 많습니다. 몇 분 뒤에 다시 시도해 주세요.")
+
+    def _reserve(self) -> str:
+        self._check_capacity()
+        job_id = uuid4().hex
+        self._reserved.add(job_id)
+        return job_id
+
+    # 조회와 취소
+
+    def get(self, job_id: str) -> Job:
+        job = self._jobs.get(job_id)
+        if job is None:
+            raise JobNotFound("분석 작업을 찾을 수 없습니다. 다시 분석을 요청해 주세요.")
+        return job
+
+    def queue_position(self, job_id: str) -> int | None:
+        return self._waiting.index(job_id) + 1 if job_id in self._waiting else None
+
+    async def cancel(self, job_id: str) -> None:
+        self.get(job_id)
+        del self._jobs[job_id]
+        if job_id in self._waiting:
+            self._waiting.remove(job_id)
+        task = self._tasks.get(job_id)
+        if task:
+            task.cancel()
+            await asyncio.wait([task])
+        self._workspace.remove(job_id)
+
+    # 실행
+
+    def _enqueue(self, job: Job) -> None:
+        self._reserved.discard(job.id)
+        self._jobs[job.id] = job
+        self._waiting.append(job.id)
+        self._start_next()
+
+    def _start_next(self) -> None:
+        while self._waiting and len(self._tasks) < self.limits.running_jobs:
+            job = self._jobs[self._waiting.pop(0)]
+            job.status = "running"
+            job.started_at = self._clock()
+            task = asyncio.create_task(self._run(job))
+            self._tasks[job.id] = task
+            task.add_done_callback(lambda _, job_id=job.id: self._finished(job_id))
+
+    def _finished(self, job_id: str) -> None:
+        self._tasks.pop(job_id, None)
+        self._workspace.remove(job_id)  # 시작 전에 취소된 작업도 여기서 지워진다
+        self._start_next()
+
+    async def _run(self, job: Job) -> None:
+        try:
+            async with asyncio.timeout(self.limits.job_seconds):
+                collection = await self._collect(job)
+            logger.info("collected job=%s files=%d sources=%d", job.id, len(collection.files), collection.source_files)
+            self._fail(job, NOT_READY)
+        except TimeoutError:
+            self._fail(job, TIMED_OUT)
+        except AnalysisError as error:
+            self._fail(job, str(error))
+        except Exception as error:  # 메시지에 파일 내용이 섞일 수 있어 종류만 남긴다
+            logger.error("failed job=%s error=%s", job.id, type(error).__name__)
+            self._fail(job, UNEXPECTED)
+        finally:
+            self._workspace.remove(job.id)
+
+    async def _collect(self, job: Job) -> Collection:
+        if job.repository is None:
+            assert job.collection is not None  # zip은 접수할 때 이미 풀었다
+            return job.collection
+        folder = self._workspace.create(job.id)
+        await self._source.download(job.repository, folder / ARCHIVE_NAME)
+        job.collection = await self._extract(folder, strip_root=True)
+        return job.collection
+
+    async def _extract(self, folder: Path, strip_root: bool) -> Collection:
+        stop = Event()
+        archive = folder / ARCHIVE_NAME
+        collection = await _in_thread(
+            lambda: self._extractor.extract(archive, folder / SOURCE_DIR, stop, strip_root), stop
+        )
+        archive.unlink(missing_ok=True)
+        return collection
+
+    def _fail(self, job: Job, message: str) -> None:
+        job.status = "failed"
+        job.error = message
+        job.finished_at = self._clock()
+
+    # 청소
+
+    async def sweep(self) -> None:
+        """오래 걸린 작업을 끊고, 주인 없는 폴더와 지난 결과를 지운다."""
+        now = self._clock()
+        for job_id, task in list(self._tasks.items()):
+            job = self._jobs.get(job_id)
+            if job and job.started_at is not None and now - job.started_at > self.limits.folder_seconds:
+                task.cancel()
+                await asyncio.wait([task])
+                self._fail(job, TIMED_OUT)
+        for job in list(self._jobs.values()):
+            if job.finished_at is not None and now - job.finished_at > self.limits.result_seconds:
+                del self._jobs[job.id]
+        alive = self._reserved | set(self._waiting) | set(self._tasks)
+        for job_id in self._workspace.job_ids():
+            if job_id not in alive:
+                self._workspace.remove(job_id)
+
+    def clear_leftovers(self) -> None:
+        """서버가 시작할 때 이전 실행이 남긴 폴더를 지운다."""
+        for job_id in self._workspace.job_ids():
+            self._workspace.remove(job_id)
+
+    async def shutdown(self) -> None:
+        self._waiting.clear()
+        tasks = list(self._tasks.values())
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.wait(tasks)
+        self.clear_leftovers()
