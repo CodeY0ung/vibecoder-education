@@ -173,7 +173,8 @@ def test_unusable_archive(tmp_path, data):
 def test_queue_positions_and_capacity(tmp_path):
     async def scenario():
         source = FakeSource(hold=True)
-        service, workspace = make_service(tmp_path, source)
+        many = replace(Limits(), analyses_per_client_hour=100, analyses_total_hour=100)
+        service, workspace = make_service(tmp_path, source, many)
         jobs = [await service.submit_repository(URL, False) for _ in range(13)]
         assert [job.status for job in jobs[:3]] == ["running"] * 3
         assert [service.queue_position(job.id) for job in jobs[:5]] == [None, None, None, 1, 2]

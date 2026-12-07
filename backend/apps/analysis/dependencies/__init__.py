@@ -2,14 +2,36 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
+from apps.analysis.adapter.outbound.anthropic_llm import AnthropicLlm
+from apps.analysis.adapter.outbound.claude_cli_llm import ClaudeCliLlm
 from apps.analysis.adapter.outbound.github_source import GitHubSource
 from apps.analysis.adapter.outbound.temp_workspace import TempWorkspace
 from apps.analysis.adapter.outbound.tree_sitter_parser import TreeSitterParser
 from apps.analysis.adapter.outbound.zip_extractor import ZipExtractor
 from apps.analysis.app.job_service import JobService
+from apps.analysis.app.llm_gateway import LlmGateway
 from apps.analysis.app.outline_builder import OutlineBuilder
+from apps.analysis.app.ports.output import LlmClient
 from apps.analysis.domain.limits import Limits
 from core.config import get_settings
+
+DEFAULT_MODEL = "claude-haiku-5-5"
+
+
+def build_llm_client() -> LlmClient:
+    settings = get_settings()
+    model = settings.llm_model or DEFAULT_MODEL
+    if settings.llm_provider == "claude-cli":  # 개발용 헤드리스 모드
+        return ClaudeCliLlm(model)
+    if settings.llm_provider == "anthropic":
+        return AnthropicLlm(settings.llm_api_key, model)
+    raise ValueError("LLM_PROVIDER는 anthropic 또는 claude-cli여야 합니다.")
+
+
+@lru_cache(maxsize=1)
+def get_llm_gateway() -> LlmGateway:
+    limits = Limits()
+    return LlmGateway(build_llm_client(), limits.llm_input_chars, limits.llm_parallel, limits.llm_seconds)
 
 
 @lru_cache(maxsize=1)

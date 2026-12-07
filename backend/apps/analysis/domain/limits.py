@@ -20,3 +20,9 @@ class Limits:
     queued_jobs: int = 10
     folder_seconds: float = 10 * 60
     result_seconds: float = 10 * 60
+    # 아래는 명세에 숫자가 없어 정한 시작값이다
+    analyses_per_client_hour: int = 5
+    analyses_total_hour: int = 30
+    llm_input_chars: int = 200_000
+    llm_seconds: float = 150
+    llm_parallel: int = 10

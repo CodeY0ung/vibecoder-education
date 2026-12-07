@@ -17,6 +17,14 @@ class QueueFull(AnalysisError):
     pass
 
 
+class RateLimited(AnalysisError):
+    pass
+
+
+class LlmFailed(AnalysisError):
+    pass
+
+
 class LoginRequired(AnalysisError):
     pass
 

@@ -20,6 +20,8 @@ _STATUS = {
     errors.InvalidSource: 422,
     errors.LimitExceeded: 413,
     errors.QueueFull: 429,
+    errors.RateLimited: 429,
+    errors.LlmFailed: 502,
     errors.LoginRequired: 401,
     errors.RepositoryNotFound: 404,
     errors.JobNotFound: 404,
@@ -61,6 +63,11 @@ def _http_error(error: errors.AnalysisError) -> HTTPException:
     return HTTPException(status_code=_STATUS[type(error)], detail=str(error))
 
 
+def _client(request: Request) -> str:
+    # 프록시 뒤에서는 uvicorn이 실제 주소를 넣어 주어야 한다 (--proxy-headers)
+    return request.client.host if request.client else "unknown"
+
+
 def _response(service: JobService, job: Job) -> AnalysisJobResponse:
     return AnalysisJobResponse(
         id=job.id,
@@ -74,11 +81,12 @@ def _response(service: JobService, job: Job) -> AnalysisJobResponse:
 @router.post("", status_code=202, response_model=AnalysisJobResponse)
 async def create_analysis(
     body: CreateAnalysisRequest,
+    request: Request,
     service: Service,
     user: Annotated[CurrentUser | None, Depends(get_current_user)],
 ) -> AnalysisJobResponse:
     try:
-        job = await service.submit_repository(body.source_url, logged_in=user is not None)
+        job = await service.submit_repository(body.source_url, logged_in=user is not None, client=_client(request))
     except errors.AnalysisError as error:
         raise _http_error(error)
     return _response(service, job)
@@ -105,11 +113,11 @@ async def create_analysis(
 )
 async def upload_analysis(request: Request, service: Service) -> AnalysisJobResponse:
     try:
-        job_id, archive = service.reserve_upload()
+        job_id, archive = service.reserve_upload(_client(request))
         accepted = False
         try:
             name = await receive_zip(request, archive, service.limits.upload_bytes)
-            job = await service.submit_upload(job_id, name)
+            job = await service.submit_upload(job_id, name, _client(request))
             accepted = True
         finally:  # 오류든 연결 끊김이든 접수하지 못하면 지운다
             if not accepted:

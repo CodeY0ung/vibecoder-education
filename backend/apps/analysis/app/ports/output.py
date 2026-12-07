@@ -3,6 +3,7 @@ from pathlib import Path
 from threading import Event
 
 from apps.analysis.domain.job import Collection, Repository
+from apps.analysis.domain.llm import LlmReply, LlmRequest
 from apps.analysis.domain.outline import ParsedFile
 
 
@@ -26,6 +27,12 @@ class CodeParser(ABC):
     @abstractmethod
     def parse(self, language: str, text: str) -> ParsedFile | None:
         """파서가 없는 언어는 None."""
+
+
+class LlmClient(ABC):
+    @abstractmethod
+    async def generate(self, request: LlmRequest) -> LlmReply:
+        """스키마에 맞는 결과를 돌려준다. 실패하면 LlmFailed."""
 
 
 class Workspace(ABC):

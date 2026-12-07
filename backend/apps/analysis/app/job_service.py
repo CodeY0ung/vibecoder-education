@@ -13,6 +13,7 @@ from apps.analysis.app.ports.output import ArchiveExtractor, RepositorySource, W
 from apps.analysis.domain.errors import AnalysisError, JobNotFound, QueueFull
 from apps.analysis.domain.job import Collection, Job, parse_repository_url
 from apps.analysis.domain.limits import Limits
+from apps.analysis.domain.rate_limit import RateLimit
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,7 @@ class JobService:
         self._workspace = workspace
         self.limits = limits
         self._clock = clock
+        self._rate = RateLimit(limits.analyses_per_client_hour, limits.analyses_total_hour)
         self._jobs: dict[str, Job] = {}
         self._reserved: set[str] = set()  # 접수 중이라 아직 id를 알려 주지 않은 작업
         self._waiting: list[str] = []
@@ -62,24 +64,28 @@ class JobService:
 
     # 접수
 
-    async def submit_repository(self, url: str, logged_in: bool) -> Job:
+    async def submit_repository(self, url: str, logged_in: bool, client: str = "local") -> Job:
         repository = parse_repository_url(url)
+        self._rate.check(client, self._clock())
         self._check_capacity()
         await self._source.check(repository, logged_in)
         job_id = self._reserve()
         job = Job(id=job_id, source_name=repository.name, repository=repository)
+        self._rate.record(client, self._clock())
         self._enqueue(job)
         return job
 
-    def reserve_upload(self) -> tuple[str, Path]:
+    def reserve_upload(self, client: str = "local") -> tuple[str, Path]:
         """업로드를 받기 전에 자리와 폴더를 잡는다. 끝나면 submit_upload나 discard를 부른다."""
+        self._rate.check(client, self._clock())
         job_id = self._reserve()
         return job_id, self._workspace.create(job_id) / ARCHIVE_NAME
 
-    async def submit_upload(self, job_id: str, name: str) -> Job:
+    async def submit_upload(self, job_id: str, name: str, client: str = "local") -> Job:
         folder = self._workspace.create(job_id)
         collection = await self._extract(folder, strip_root=False)
         job = Job(id=job_id, source_name=name, repository=None, collection=collection)
+        self._rate.record(client, self._clock())
         self._enqueue(job)
         return job
 
