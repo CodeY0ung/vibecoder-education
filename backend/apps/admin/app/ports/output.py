@@ -32,6 +32,13 @@ class MetricsStore(ABC):
     def set_setting(self, name: str, value: str) -> None: ...
 
     @abstractmethod
+    def delete_setting(self, name: str) -> None: ...
+
+    @abstractmethod
+    def owners(self) -> list[str]:
+        """설정을 바꿀 수 있는, 서버에 등록된 관리자."""
+
+    @abstractmethod
     def add_note(self, actor: str, area: str, text: str) -> None: ...
 
     @abstractmethod

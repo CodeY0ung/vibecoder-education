@@ -8,6 +8,7 @@ from apps.admin.domain import summary as rules
 
 AUDIT_LIMIT = 100
 COST_WARNING_SHARE = 0.8
+PENDING = "pending:"  # 승인을 기다리는 설정 변경을 같은 표에 이 이름으로 둔다
 
 
 class AdminService:
@@ -42,15 +43,52 @@ class AdminService:
 
     # 설정
 
-    def settings(self, actor: str) -> dict[str, str]:
-        self._store.audit(actor, "settings:view")
-        return self._store.settings()
+    def needs_approval(self) -> bool:
+        """등록된 관리자가 둘 이상이면, 한 사람이 올린 변경을 다른 사람이 승인해야 반영한다."""
+        return len(self._store.owners()) >= 2
 
-    def change_setting(self, name: str, value: Any, actor: str) -> dict[str, str]:
+    def settings(self, actor: str | None = None) -> tuple[dict[str, str], list[tuple[str, str, str]]]:
+        """(지금 값, 승인을 기다리는 (이름, 값, 올린 사람))."""
+        if actor:
+            self._store.audit(actor, "settings:view")
+        values, pending = {}, []
+        for name, value in self._store.settings().items():
+            if name.startswith(PENDING):
+                stored, _, who = value.rpartition("|")
+                pending.append((name.removeprefix(PENDING), stored, who))
+            else:
+                values[name] = value
+        return values, sorted(pending)
+
+    def change_setting(self, name: str, value: Any, actor: str) -> None:
         stored = rules.setting(name, value)
+        if self.needs_approval():
+            self._store.set_setting(PENDING + name, f"{stored}|{actor}")
+            self._store.audit(actor, f"setting:request:{name}={stored}")
+        else:
+            self._store.set_setting(name, stored)
+            self._store.audit(actor, f"setting:{name}={stored}")
+
+    def approve_setting(self, name: str, actor: str) -> None:
+        """올린 사람이 아닌 관리자가 승인하면 반영한다."""
+        stored, who = self._pending(name)
+        if who == actor:
+            raise rules.InvalidSetting("자기가 올린 변경은 다른 관리자가 승인해야 합니다.")
         self._store.set_setting(name, stored)
-        self._store.audit(actor, f"setting:{name}={stored}")
-        return self._store.settings()
+        self._store.delete_setting(PENDING + name)
+        self._store.audit(actor, f"setting:approve:{name}={stored}")
+
+    def reject_setting(self, name: str, actor: str) -> None:
+        """승인을 기다리는 변경을 버린다. 올린 사람도 취소할 수 있다."""
+        stored, _ = self._pending(name)
+        self._store.delete_setting(PENDING + name)
+        self._store.audit(actor, f"setting:reject:{name}={stored}")
+
+    def _pending(self, name: str) -> tuple[str, str]:
+        for pending_name, stored, who in self.settings()[1]:
+            if pending_name == name:
+                return stored, who
+        raise rules.InvalidSetting("승인을 기다리는 변경이 없습니다.")
 
     # 기록: 제한값 조정 제안, 파서 추가 대상, 검토할 항목 등
 

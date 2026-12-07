@@ -18,6 +18,7 @@ logger = logging.getLogger(__name__)
 
 EVENT_DAYS = 90  # 원시 이벤트 보관 기간
 AUDIT_DAYS = 365
+TEXT_DAYS = 365  # 동의를 받아 보관한 질문·답변
 _CODE = re.compile(r"[A-Za-z0-9_.:\-]{1,40}")  # 문장이 아니라 코드만 통과한다
 _NAME = re.compile(r"[a-z][a-z0-9_]{0,39}")
 _MAX_PROPS = 12
@@ -91,6 +92,7 @@ def _sweep(connection: sqlite3.Connection) -> None:
         )
         connection.execute("DELETE FROM events WHERE day < ?", (_day(EVENT_DAYS),))
         connection.execute("DELETE FROM audits WHERE day < ?", (_day(AUDIT_DAYS),))
+        connection.execute("DELETE FROM texts WHERE at < ?", (time.time() - TEXT_DAYS * 86400,))
         _swept_day = today
 
 
@@ -155,6 +157,12 @@ def settings() -> dict[str, str]:
 def set_setting(name: str, value: str) -> None:
     with lock, connect() as connection:
         connection.execute("INSERT OR REPLACE INTO settings VALUES (?, ?)", (name, value))
+    _cache.clear()
+
+
+def delete_setting(name: str) -> None:
+    with lock, connect() as connection:
+        connection.execute("DELETE FROM settings WHERE name = ?", (name,))
     _cache.clear()
 
 

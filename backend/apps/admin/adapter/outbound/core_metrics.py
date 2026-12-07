@@ -31,6 +31,12 @@ class CoreMetrics(MetricsStore):
     def set_setting(self, name: str, value: str) -> None:
         metrics.set_setting(name, value)
 
+    def delete_setting(self, name: str) -> None:
+        metrics.delete_setting(name)
+
+    def owners(self) -> list[str]:
+        return [name.strip() for name in get_settings().admin_users.split(",") if name.strip()]
+
     def add_note(self, actor: str, area: str, text: str) -> None:
         metrics.add_note(actor, area, text)
 

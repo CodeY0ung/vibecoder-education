@@ -198,18 +198,42 @@ def test_export_has_only_counts_and_is_audited(client):
 
 # 설정과 기록
 
-def test_only_owner_changes_settings_and_changes_are_audited(client):
+def test_setting_change_needs_another_owner_to_approve(client):
     login(client, "github:1")
-    put = client.put("/api/admin/settings", json={"name": "admins", "value": "github:7"})
-    assert put.json() == {"values": {"admins": "github:7"}, "canEdit": True}
+    put = client.put("/api/admin/settings", json={"name": "admins", "value": "github:7"}).json()
+    assert put == {"values": {}, "canEdit": True, "needsApproval": True,
+                   "pending": [{"name": "admins", "value": "github:7", "actor": "github:1"}]}
     assert client.put("/api/admin/settings", json={"name": "running_jobs", "value": 99}).status_code == 422
     assert client.put("/api/admin/settings", json={"name": "llm_api_key", "value": 1}).status_code == 422
     assert client.put("/api/admin/settings", json={"name": "admins", "value": "아무 글자"}).status_code == 422
-    assert metrics.audits(1)[0][1:] == ("github:1", "setting:admins=github:7")
+    assert metrics.audits(1)[0][1:] == ("github:1", "setting:request:admins=github:7")
+    # 올린 사람은 승인하지 못하고, 승인 전에는 반영되지 않는다
+    assert client.post("/api/admin/settings/admins/approve").status_code == 409
+    assert auth.is_admin("github:7") is False
+
+    login(client, "github:2")
+    approved = client.post("/api/admin/settings/admins/approve").json()
+    assert (approved["values"], approved["pending"]) == ({"admins": "github:7"}, [])
+    assert metrics.audits(1)[0][1:] == ("github:2", "setting:approve:admins=github:7")
+    assert client.post("/api/admin/settings/admins/approve").status_code == 409
+
+    client.put("/api/admin/settings", json={"name": "running_jobs", "value": 1})
+    assert client.delete("/api/admin/settings/running_jobs/pending").json()["pending"] == []
+    assert metrics.audits(1)[0][2] == "setting:reject:running_jobs=1"
 
     login(client, "github:7")  # 화면에서 추가한 관리자는 볼 수만 있다
     assert client.get("/api/admin/settings").json()["canEdit"] is False
     assert client.put("/api/admin/settings", json={"name": "running_jobs", "value": 1}).status_code == 403
+    assert client.post("/api/admin/settings/running_jobs/approve").status_code == 403
+
+
+def test_single_owner_changes_settings_at_once(client, monkeypatch):
+    monkeypatch.setenv("ADMIN_USERS", "github:1")
+    get_settings.cache_clear()
+    login(client, "github:1")
+    put = client.put("/api/admin/settings", json={"name": "daily_cost_limit", "value": 2.5}).json()
+    assert put == {"values": {"daily_cost_limit": "2.5"}, "canEdit": True, "needsApproval": False, "pending": []}
+    assert metrics.audits(1)[0][2] == "setting:daily_cost_limit=2.5"
 
 
 def test_notes_are_added_finished_and_audited(client):
@@ -273,3 +297,15 @@ def test_leaving_deletes_consent_and_texts(client):
     assert client.delete("/api/me").status_code == 204
     assert consent.counts() == {"keepText": 0, "training": 0, "texts": 0}
     assert consent.read("github:5") == (False, False)
+
+
+def test_kept_texts_are_deleted_after_a_year(client):
+    login(client, "github:5")
+    client.put("/api/me/consent", json={"keepText": True, "training": False})
+    consent.keep("github:5", True, "ask", question="질문", answer="답")
+    with metrics.lock, metrics.connect() as connection:
+        connection.execute("UPDATE texts SET at = ?", (time.time() - (metrics.TEXT_DAYS + 1) * 86400,))
+    consent.keep("github:5", True, "ask", question="새 질문", answer="답")
+    metrics.use(metrics._path)  # 하루에 한 번 하는 청소를 다시 하게 한다
+    metrics.record("ask", status="answered")
+    assert consent.counts()["texts"] == 1

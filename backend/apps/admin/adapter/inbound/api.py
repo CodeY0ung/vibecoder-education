@@ -49,9 +49,17 @@ class SettingRequest(ApiModel):
     value: Any
 
 
+class PendingSchema(ApiModel):
+    name: str
+    value: str
+    actor: str
+
+
 class SettingsSchema(ApiModel):
     values: dict[str, str]
     can_edit: bool  # 환경 변수에 적힌 관리자만 바꾼다
+    needs_approval: bool  # 등록된 관리자가 둘 이상이면 다른 관리자의 승인이 필요하다
+    pending: list[PendingSchema]
 
 
 def _admin(request: Request) -> str:
@@ -91,18 +99,44 @@ def summary(actor: Admin, service: Service, days: int = 7) -> dict[str, Any]:
     return service.summary(days, actor)
 
 
+def _settings(service: AdminService, actor: str, viewed: bool = False) -> SettingsSchema:
+    values, pending = service.settings(actor if viewed else None)
+    return SettingsSchema(
+        values=values, can_edit=auth.is_owner(actor), needs_approval=service.needs_approval(),
+        pending=[PendingSchema(name=name, value=value, actor=who) for name, value, who in pending],
+    )
+
+
 @router.get("/admin/settings", response_model=SettingsSchema)
 def settings(actor: Admin, service: Service) -> SettingsSchema:
-    return SettingsSchema(values=service.settings(actor), can_edit=auth.is_owner(actor))
+    return _settings(service, actor, viewed=True)
 
 
 @router.put("/admin/settings", response_model=SettingsSchema)
 def change_setting(body: SettingRequest, actor: Admin, service: Service) -> SettingsSchema:
     try:
-        values = service.change_setting(body.name, body.value, _owner(actor))
+        service.change_setting(body.name, body.value, _owner(actor))
     except rules.InvalidSetting as error:
         raise HTTPException(status_code=422, detail=str(error))
-    return SettingsSchema(values=values, can_edit=True)
+    return _settings(service, actor)
+
+
+@router.post("/admin/settings/{name}/approve", response_model=SettingsSchema)
+def approve_setting(name: str, actor: Admin, service: Service) -> SettingsSchema:
+    try:
+        service.approve_setting(name, _owner(actor))
+    except rules.InvalidSetting as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    return _settings(service, actor)
+
+
+@router.delete("/admin/settings/{name}/pending", response_model=SettingsSchema)
+def reject_setting(name: str, actor: Admin, service: Service) -> SettingsSchema:
+    try:
+        service.reject_setting(name, _owner(actor))
+    except rules.InvalidSetting as error:
+        raise HTTPException(status_code=409, detail=str(error))
+    return _settings(service, actor)
 
 
 def _notes(service: AdminService) -> list[NoteSchema]:

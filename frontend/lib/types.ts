@@ -175,4 +175,8 @@ export type AdminSummary = {
 };
 export type AdminAudit = { at: string; actor: string; action: string };
 export type AdminNote = { id: number; at: string; area: string; text: string; done: boolean; actor: string };
-export type AdminSettings = { values: Record<string, string>; canEdit: boolean };
+/** needsApproval: 등록된 관리자가 둘 이상이라, 올린 변경을 다른 관리자가 승인해야 반영된다 */
+export type AdminSettings = {
+  values: Record<string, string>; canEdit: boolean; needsApproval: boolean;
+  pending: { name: string; value: string; actor: string }[];
+};

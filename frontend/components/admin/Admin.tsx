@@ -105,9 +105,21 @@ function Settings({ settings, onChange }: { settings: AdminSettings; onChange: (
   function save(name: string, value: string | number) {
     setMessage("");
     api<AdminSettings>("/api/admin/settings", { method: "PUT", body: JSON.stringify({ name, value }) })
-      .then((next) => { onChange(next); setDraft((d) => ({ ...d, [name]: "" })); setMessage("저장했어요. 관리자 기록에 남았습니다."); })
+      .then((next) => {
+        onChange(next);
+        setDraft((d) => ({ ...d, [name]: "" }));
+        setMessage(next.needsApproval ? "변경을 올렸어요. 다른 관리자가 승인하면 반영됩니다." : "저장했어요. 관리자 기록에 남았습니다.");
+      })
       .catch((e) => setMessage(e instanceof Error ? e.message : "저장하지 못했어요."));
   }
+
+  function decide(name: string, approve: boolean) {
+    setMessage("");
+    api<AdminSettings>(`/api/admin/settings/${name}/${approve ? "approve" : "pending"}`, { method: approve ? "POST" : "DELETE" })
+      .then((next) => { onChange(next); setMessage(approve ? "승인해서 반영했어요." : "변경을 버렸어요."); })
+      .catch((e) => setMessage(e instanceof Error ? e.message : "처리하지 못했어요."));
+  }
+  const label = (name: string) => SETTINGS.find((s) => s.name === name)?.label ?? (name === "admins" ? "추가 관리자" : name);
 
   return (
     <section>
@@ -142,6 +154,32 @@ function Settings({ settings, onChange }: { settings: AdminSettings; onChange: (
           </tr>
         </tbody>
       </table>
+      {settings.needsApproval && <p>등록된 관리자가 둘 이상이라, 한 사람이 올린 변경은 다른 관리자가 승인해야 반영됩니다.</p>}
+      {settings.pending.length > 0 && (
+        <>
+          <h3>승인을 기다리는 변경</h3>
+          <table>
+            <thead>
+              <tr><th>항목</th><th className="n">바꿀 값</th><th className="n">올린 사람</th><th className="n">처리</th></tr>
+            </thead>
+            <tbody>
+              {settings.pending.map((p) => (
+                <tr key={p.name}>
+                  <td>{label(p.name)}</td>
+                  <td className="n">{p.value || "없음"}</td>
+                  <td className="n">{p.actor}</td>
+                  <td className="n">
+                    <form onSubmit={(e) => e.preventDefault()}>
+                      <button type="button" className="ghost" disabled={!settings.canEdit} onClick={() => decide(p.name, true)}>승인</button>
+                      <button type="button" className="ghost" disabled={!settings.canEdit} onClick={() => decide(p.name, false)}>버리기</button>
+                    </form>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
       {message && <p role="status">{message}</p>}
     </section>
   );
