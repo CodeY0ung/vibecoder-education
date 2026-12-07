@@ -6,6 +6,7 @@
 """
 import asyncio
 import json
+import logging
 import shutil
 import subprocess
 import tempfile
@@ -18,6 +19,7 @@ _ISOLATION = (
     "--safe-mode", "--tools", "", "--strict-mcp-config", "--setting-sources", "",
     "--disable-slash-commands", "--no-session-persistence",
 )
+logger = logging.getLogger(__name__)
 _FAILED = "AI 호출에 실패했습니다. Claude Code 로그인 상태를 확인해 주세요."
 
 
@@ -67,6 +69,8 @@ class ClaudeCliLlm(LlmClient):
             raise LlmFailed("AI가 결과를 끝까지 만들지 못했습니다. (refusal)")
         if returncode != 0 or body.get("is_error") or not isinstance(data, dict):
             raise LlmFailed(_FAILED)
+        if (body.get("num_turns") or 0) > 2:  # 보통은 2번. 더 많으면 안에서 다시 물은 것이고 입력 토큰이 겹쳐 세어진다
+            logger.info("llm turns=%s", body.get("num_turns"))
         read = sum(usage.get(key) or 0 for key in
                    ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
         return LlmReply(data=data, input_tokens=read, output_tokens=usage.get("output_tokens") or 0)
