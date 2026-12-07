@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from apps.analysis.adapter.inbound.schemas import AnalysisJobResponse, CreateAnalysisRequest
+from apps.analysis.adapter.inbound.schemas import AnalysisJobResponse, AnalysisSchema, CreateAnalysisRequest
 from apps.analysis.adapter.inbound.upload import receive_zip
 from apps.analysis.app.job_service import JobService
 from apps.analysis.dependencies import get_job_service
@@ -75,6 +75,7 @@ def _response(service: JobService, job: Job) -> AnalysisJobResponse:
         queue_position=service.queue_position(job.id),
         step=job.step,
         error=job.error,
+        result=AnalysisSchema.dump(job.result) if job.result else None,
     )
 
 

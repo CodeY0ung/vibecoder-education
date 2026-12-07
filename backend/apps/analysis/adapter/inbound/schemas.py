@@ -1,8 +1,9 @@
+from datetime import datetime
 from typing import Any
 
 from pydantic import ConfigDict, Field
 
-from apps.analysis.domain.job import Status
+from apps.analysis.domain.job import Analysis, Status
 from apps.analysis.domain.map import MapNode
 from core.schema import ApiModel
 
@@ -67,10 +68,31 @@ class MapNodeSchema(_Part):
         return cls.model_validate(node).model_dump(by_alias=True, exclude_none=True)
 
 
+class SourceSchema(_Part):
+    type: str
+    name: str
+    url: str | None
+    private: bool
+
+
+class AnalysisSchema(_Part):
+    id: str
+    created_at: datetime
+    source: SourceSchema
+    map: MapNodeSchema
+    interview: list[Any]
+
+    @classmethod
+    def dump(cls, analysis: Analysis) -> dict[str, Any]:
+        data = cls.model_validate(analysis).model_dump(mode="json", by_alias=True)
+        data["map"] = MapNodeSchema.dump(analysis.map)  # 지도의 빈 항목은 빼고, source.url의 null은 남긴다
+        return data
+
+
 class AnalysisJobResponse(ApiModel):
     id: str
     status: Status
     queue_position: int | None
     step: int
     error: str | None
-    result: dict[str, Any] | None = None  # Analysis. 지도 생성(A4)부터 채운다.
+    result: dict[str, Any] | None = None  # done일 때의 Analysis

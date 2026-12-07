@@ -1,8 +1,10 @@
 import re
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 
 from apps.analysis.domain.errors import InvalidSource
+from apps.analysis.domain.map import MapNode
 
 Status = Literal["queued", "running", "done", "failed"]
 
@@ -21,6 +23,23 @@ class Collection:
     source_files: int
 
 
+@dataclass(frozen=True)
+class AnalysisSource:
+    type: Literal["github", "zip"]
+    name: str
+    url: str | None  # zip이면 None
+    private: bool
+
+
+@dataclass(frozen=True)
+class Analysis:
+    id: str
+    created_at: datetime
+    source: AnalysisSource
+    map: MapNode
+    interview: tuple[()] = ()  # 면접 항목은 A6에서 만든다
+
+
 @dataclass
 class Job:
     id: str
@@ -32,6 +51,7 @@ class Job:
     started_at: float | None = None
     finished_at: float | None = None
     collection: Collection | None = None
+    result: Analysis | None = None
 
 
 _REPOSITORY_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")

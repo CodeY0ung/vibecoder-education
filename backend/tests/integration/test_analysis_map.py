@@ -1,18 +1,23 @@
 """지도 만들기. LLM은 정해 둔 답을 돌려주는 대체 구현을 쓴다."""
 import asyncio
 import re
+import zipfile
 from threading import Event
 
 import pytest
 
-from apps.analysis.adapter.inbound.schemas import MapNodeSchema
+from apps.analysis.adapter.inbound.schemas import AnalysisSchema, MapNodeSchema
+from apps.analysis.adapter.outbound.temp_workspace import TempWorkspace
 from apps.analysis.adapter.outbound.tree_sitter_parser import TreeSitterParser
+from apps.analysis.adapter.outbound.zip_extractor import ZipExtractor
+from apps.analysis.app.job_service import JobService
 from apps.analysis.app.llm_gateway import LlmGateway
 from apps.analysis.app.map_builder import MapBuilder
 from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import LlmClient
 from apps.analysis.domain import map as rules
 from apps.analysis.domain.errors import LlmFailed
+from apps.analysis.domain.limits import Limits
 from apps.analysis.domain.llm import LlmReply
 
 WHY = {"choice": "선택", "alternative": "대안", "limit": "한계"}
@@ -154,6 +159,29 @@ def test_symbols_of_a_language_without_parser_come_from_the_model_and_are_checke
     data = MapNodeSchema.dump(build(tmp_path, client, {"src/group.nim": code}))
     assert data["children"][0]["children"][0]["code"]["source"].startswith("proc join() =")
     assert [r.effort for r in client.requests if r.feature == "symbols"] == ["low"]
+
+
+def test_upload_job_ends_done_with_the_analysis(tmp_path):
+    async def scenario():
+        workspace = TempWorkspace(tmp_path / "jobs")
+        service = JobService(
+            None, ZipExtractor(Limits()), OutlineBuilder(TreeSitterParser()), workspace, Limits(),
+            mapper=MapBuilder(LlmGateway(FakeLlm(), 200_000, 4, 10)),
+        )
+        job_id, archive = service.reserve_upload()
+        with zipfile.ZipFile(archive, "w") as file:
+            for name, text in SOURCES.items():
+                file.writestr(name, text)
+        job = await service.submit_upload(job_id, "demo.zip")
+        while job.status in ("queued", "running"):
+            await asyncio.sleep(0.01)
+        return job, workspace.job_ids()
+
+    job, folders = asyncio.run(scenario())
+    assert (job.status, job.step, job.error, folders) == ("done", 2, None, [])
+    data = AnalysisSchema.dump(job.result)
+    assert data["source"] == {"type": "zip", "name": "demo.zip", "url": None, "private": True}
+    assert data["map"]["name"] == "demo" and data["interview"] == [] and "createdAt" in data
 
 
 @pytest.mark.parametrize("span, expected",[((1, 120), (1, 80)), ((30, 60), (30, 60)), ((10, 119), (10, 89))])

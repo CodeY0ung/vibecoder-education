@@ -3,21 +3,24 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Event
 from typing import TypeVar
 from uuid import uuid4
 
+from apps.analysis.app.map_builder import MapBuilder
 from apps.analysis.app.outline_builder import OutlineBuilder
 from apps.analysis.app.ports.output import ArchiveExtractor, RepositorySource, Workspace
 from apps.analysis.domain.errors import AnalysisError, JobNotFound, QueueFull
-from apps.analysis.domain.job import Collection, Job, parse_repository_url
+from apps.analysis.domain.job import Analysis, AnalysisSource, Collection, Job, parse_repository_url
 from apps.analysis.domain.limits import Limits
+from apps.analysis.domain.outline import Outline
 from apps.analysis.domain.rate_limit import RateLimit
 
 logger = logging.getLogger(__name__)
 
-# 지도 생성(A2~A6)이 붙기 전까지 수집을 마친 작업은 이 안내로 끝난다.
+# 질문(A6)이 붙기 전까지, 지도 생성기를 끼우지 않은 설정에서는 이 안내로 끝난다.
 NOT_READY = "저장소는 읽었지만 지도 생성은 아직 준비 중입니다."
 TIMED_OUT = "분석 시간이 제한을 넘었습니다. 더 작은 저장소로 다시 시도해 주세요."
 UNEXPECTED = "분석 중 문제가 생겼습니다. 잠시 후 다시 시도해 주세요."
@@ -49,7 +52,9 @@ class JobService:
         workspace: Workspace,
         limits: Limits,
         clock: Callable[[], float] = time.monotonic,
+        mapper: MapBuilder | None = None,
     ) -> None:
+        self._mapper = mapper
         self._source = source
         self._extractor = extractor
         self._outliner = outliner
@@ -157,8 +162,11 @@ class JobService:
                 folder = self._workspace.create(job.id) / SOURCE_DIR
                 outline = await _in_thread(lambda: self._outliner.build(folder, collection.files, stop), stop)
                 job.step = 1
-            logger.info("outlined job=%s files=%d selected=%d", job.id, len(outline.files), len(outline.selected))
-            self._fail(job, NOT_READY)
+                logger.info("outlined job=%s files=%d selected=%d", job.id, len(outline.files), len(outline.selected))
+                if self._mapper is None:
+                    self._fail(job, NOT_READY)
+                    return
+                await self._generate(job, self._mapper, folder, outline)
         except TimeoutError:
             self._fail(job, TIMED_OUT)
         except AnalysisError as error:
@@ -168,6 +176,23 @@ class JobService:
             self._fail(job, UNEXPECTED)
         finally:
             self._workspace.remove(job.id)
+
+    async def _generate(self, job: Job, mapper: MapBuilder, folder: Path, outline: Outline) -> None:
+        def advance(step: int) -> None:
+            job.step = step
+
+        repository = job.repository
+        name = repository.name if repository else job.source_name.removesuffix(".zip")
+        root = await mapper.build(folder, outline, name, on_step=advance)
+        source = AnalysisSource(
+            type="github" if repository else "zip",
+            name=name if repository else job.source_name,
+            url=f"https://github.com/{repository.owner}/{repository.name}" if repository else None,
+            private=repository is None,
+        )
+        job.result = Analysis(id=job.id, created_at=datetime.now(UTC), source=source, map=root)
+        job.status = "done"
+        job.finished_at = self._clock()
 
     async def _collect(self, job: Job) -> Collection:
         if job.repository is None:
