@@ -10,6 +10,7 @@ import { keep, zipFolder } from "@/lib/zipFolder";
 import type { MapNode } from "@/lib/types";
 
 const DEV = process.env.NODE_ENV !== "production";
+const LOGIN_REQUIRED = false;
 const RESULT_LIMIT = 20 * 1024 * 1024;
 
 const STEPS = [
@@ -42,6 +43,8 @@ export function Start({
   canKeep: boolean;
 }) {
   const [keepTexts, setKeepTexts] = useState(false);
+  // 지금은 로그인 없이도 분석할 수 있다. 다시 로그인한 사람만 하게 하려면 LOGIN_REQUIRED를 true로 바꾼다
+  const canAnalyze = !!user || !LOGIN_REQUIRED;
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("github");
   const [url, setUrl] = useState("");
@@ -215,7 +218,7 @@ export function Start({
     }
     setError("");
     // 분석은 LLM 비용이 들어 로그인한 사람만 한다, 손님에게는 로그인할지 묻는다
-    if (!user) {
+    if (!canAnalyze) {
       if (mode === "github") sessionStorage.setItem(DRAFT_KEY, url.trim());
       ask.current?.showModal();
       return;
@@ -247,7 +250,7 @@ export function Start({
               <button type="button" className="link" onClick={() => setFailed("")}>다른 프로젝트 넣기</button>
             </div>
           </div>
-        ) : !running && !user ? (
+        ) : !running && !canAnalyze ? (
           <>
             {/* 손님은 예시로 한 바퀴 둘러본 뒤 로그인해서 자기 프로젝트를 넣는다 */}
             <div className="guest">
@@ -334,7 +337,7 @@ export function Start({
               )}
 
               {/* 손님은 분석을 보내지 않으므로 동의는 로그인한 뒤에 받는다 */}
-              {user && (
+              {canAnalyze && (
                 <label className="agree">
                   <input type="checkbox" checked={agreed} onChange={(e) => agree(e.target.checked)} />
                   분석할 때 코드가 외부 LLM으로 전송되고, 분석이 끝나면 서버에서 바로 삭제된다는 것을 확인했어요.
@@ -349,11 +352,11 @@ export function Start({
                 </label>
               )}
 
-              <button className="primary" type="submit" disabled={!!user && !agreed} aria-describedby="agree-hint">
+              <button className="primary" type="submit" disabled={canAnalyze && !agreed} aria-describedby="agree-hint">
                 분석하기
               </button>
-              {user && !agreed && <p id="agree-hint" className="hint">위 안내에 동의하면 분석할 수 있어요.</p>}
-              {!user && <p className="hint">분석은 로그인한 뒤에 할 수 있어요. 예시 프로젝트는 로그인 없이 볼 수 있어요.</p>}
+              {canAnalyze && !agreed && <p id="agree-hint" className="hint">위 안내에 동의하면 분석할 수 있어요.</p>}
+              {!canAnalyze && <p className="hint">분석은 로그인한 뒤에 할 수 있어요. 예시 프로젝트는 로그인 없이 볼 수 있어요.</p>}
             </form>
             <button type="button" className="link example-link" onClick={showExample}>
               예시 프로젝트로 둘러보기
