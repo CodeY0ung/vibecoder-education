@@ -1,4 +1,4 @@
-# 기능 명세: 인프라 (`6y666-sh`)
+# 기능 명세: 배포 (`6y666-sh`)
 
 먼저 읽기: [README.md](README.md), [api.md](api.md), [`infra/CLAUDE.md`](../../infra/CLAUDE.md). 담당 폴더는 `infra/`, `.github/`, 작업 브랜치는 `feat/infra`입니다.
 

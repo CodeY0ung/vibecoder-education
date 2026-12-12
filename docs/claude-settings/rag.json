@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/backend/apps/projects/**)",
+      "Edit(/backend/apps/analysis/**)",
+      "Edit(/backend/apps/interview/**)",
+      "Edit(/backend/apps/accounts/**)",
+      "Edit(/frontend/components/start/**)",
+      "Edit(/frontend/components/map/**)",
+      "Edit(/frontend/components/interview/**)",
+      "Edit(/frontend/components/summary/**)",
+      "Edit(/frontend/components/account/**)",
+      "Edit(/infra/**)",
+      "Edit(/.github/**)"
+    ]
+  }
+}
