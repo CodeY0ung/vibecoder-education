@@ -1,10 +1,10 @@
-# 기능 명세: 백엔드 (`cloverky`)
+# 기능 명세: 저장소 확인, 계정과 로그인
 
-먼저 읽기: [README.md](README.md), [api.md](api.md), [`backend/CLAUDE.md`](../../backend/CLAUDE.md). 담당 폴더는 `backend/apps/projects`, `backend/apps/accounts`, 작업 브랜치는 `feat/backend`입니다. 로그인 접점인 `backend/core/auth.py`의 구현도 맡습니다.
+먼저 읽기: [README.md](README.md), [api.md](api.md), [`backend/CLAUDE.md`](../../backend/CLAUDE.md). `backend/apps/projects`는 1번 분석 입력·속도(정보남, `feat/input`), `backend/apps/accounts`와 로그인 접점인 `backend/core/auth.py`는 계정과 로그인(`cloverky`, `feat/backend`) 담당입니다. 각 작업에 담당을 붙였습니다.
 
 ## 목표
 
-저장소 확인과 로그인 API를 만듭니다. 분석·면접·검색은 AI 담당이고, PDF는 프론트가 브라우저에서 처리합니다.
+저장소 확인과 로그인 API를 만듭니다. 분석은 1·2번, 질문 도우미는 3번, 면접과 PDF는 4번 담당입니다.
 
 ## 지금 상태
 
@@ -12,16 +12,16 @@
 
 ## 1차 작업 (순서대로)
 
-- [ ] **B1. 저장소 확인** (FR-01, FR-02): GitHub API로 저장소의 존재, 접근 가능 여부, 크기를 확인합니다. `.git`이나 끝의 `/`가 붙은 주소도 정리합니다.
+- [ ] **B1. 저장소 확인** [기능 1] (FR-01, FR-02): GitHub API로 저장소의 존재, 접근 가능 여부, 크기를 확인합니다. `.git`이나 끝의 `/`가 붙은 주소도 정리합니다.
   - `app/ports/output.py`에 추상 클래스, `adapter/outbound`에 GitHub 구현을 둡니다. 라이브러리는 `requirements.txt`에 추가합니다.
   - 완료: [api.md](api.md)의 401·404·422·502가 한국어 `detail`로 나옵니다. 테스트는 가짜 구현으로 네트워크 없이 통과합니다.
-- [ ] **B2. DB와 GitHub 로그인** (FR-25, FR-26): 사용자 저장, 세션 쿠키(`HttpOnly`, `Secure`), `GET /api/me`, 로그아웃, `core/auth.py` 구현. OAuth `state`를 검사합니다.
+- [ ] **B2. DB와 GitHub 로그인** [계정과 로그인] (FR-25, FR-26): 사용자 저장, 세션 쿠키(`HttpOnly`, `Secure`), `GET /api/me`, 로그아웃, `core/auth.py` 구현. OAuth `state`를 검사합니다.
   - 완료: 처음 로그인하면 가입되고, `get_current_user`가 AI 코드에서 동작합니다.
-- [ ] **B3. 비공개 저장소 권한** (FR-22, NFR-06): GitHub 저장소 읽기 권한을 받습니다. 사용자가 고른 저장소만 읽기 전용으로 허용할 수 있는 GitHub App을 우선 검토합니다.
+- [ ] **B3. 비공개 저장소 권한** [계정과 로그인, 1] (FR-22, NFR-06): GitHub 저장소 읽기 권한을 받습니다. 사용자가 고른 저장소만 읽기 전용으로 허용할 수 있는 GitHub App을 우선 검토합니다.
   - 토큰은 암호화해 보관하고 응답과 로그에 남기지 않습니다. 다른 사용자의 권한으로는 접근할 수 없습니다.
-- [ ] **B4. Google·카카오 로그인** (FR-25)
-- [ ] **B5. 탈퇴** (FR-27): 계정 정보와 저장한 토큰을 삭제합니다.
-- [ ] **B6. 사용자별 요청 제한**: 분석 요청의 횟수와 간격을 제한합니다. 위치(공통 미들웨어 등)는 AI 담당과 정합니다.
+- [ ] **B4. Google·카카오 로그인** [계정과 로그인] (FR-25)
+- [ ] **B5. 탈퇴** [계정과 로그인] (FR-27): 계정 정보와 저장한 토큰을 삭제합니다.
+- [ ] **B6. 사용자별 요청 제한** [기능 1]: 분석 요청의 횟수와 간격을 제한합니다. 위치(공통 미들웨어 등)는 2번 담당과 함께 정합니다.
 
 ## 2차
 
