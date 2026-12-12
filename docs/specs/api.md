@@ -199,7 +199,8 @@ type MapNode = {
   code?: { path: string; startLine: number; source: string;
            notes: { from: number; to: number; title: string; body: string }[] };
   questions: { id: string; q: string; weak: string; strong: string; followUp?: string;
-               evidence?: Evidence[]; inferred?: boolean }[];
+               evidence?: Evidence[]; inferred?: boolean;
+               level?: 1 | 2 | 3 }[];  // 난이도: 1 기본, 2 심화, 3 압박. 이전 결과와 예시에는 없음
   evidence?: Evidence[];               // summary, pitch, why의 근거 (FR-09)
   inferred?: boolean;                  // 근거 없이 추정한 설명이면 true (NFR-05)
 };
@@ -233,6 +234,8 @@ type InterviewItem = {
 ```
 
 항목은 6개, 항목마다 `points`는 2~3개입니다. 실제 분석 결과의 판정은 [`POST /api/interview/evaluate`](#post-apiinterviewevaluate-fr-19)가 합니다. `keywords`는 예시 프로젝트와, 판정 요청이 실패했을 때 프론트가 쓰는 대체 판정용입니다(답변에서 공백을 없애고 소문자로 바꾼 뒤 포함 여부).
+
+면접 항목은 심화(`level` 2)와 압박(3) 질문에서 먼저 고릅니다. 화면은 3개를 물을 때 난이도를 섞어 고르고 쉬운 질문부터 묻습니다.
 
 ## POST /api/ask (FR-14, FR-16, NFR-05)
 
@@ -286,6 +289,9 @@ type EvaluateResponse = {
 ```
 
 - `used`는 그 핵심을 실제로 했거나 설명함, `mentioned`는 단어만 언급함, `notUsed`는 안 했다고 말했거나 다루지 않음입니다.
+- 인용문이 그 핵심을 하지 않았다거나 모른다고 말하면 서버 코드가 `used`를 `notUsed`로 바꿉니다. 코드가 판정을 바꾸면 `reason`도 그 까닭으로 바뀝니다.
+- `reason`은 짚지 못한 핵심이면 무엇을 더 말해야 하는지를 담습니다.
+- `followUp`은 짚지 못한 핵심을 묻는 질문일 때만 있습니다. `null`이면 화면은 그 핵심의 `follow`를 씁니다.
 - `quote`는 서버 코드가 답변에 실제로 있는지 확인합니다. 확인되지 않으면 `hit`는 false입니다.
 - 서버는 답변을 저장하거나 로그에 남기지 않습니다.
 - 요청 한도를 넘으면 429, LLM 호출에 실패하면 502입니다. 프론트는 오류이거나 15초 안에 응답이 없으면 `keywords` 판정으로 이어 갑니다.

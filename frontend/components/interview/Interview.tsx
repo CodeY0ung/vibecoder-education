@@ -3,14 +3,26 @@
 import { track } from "@/lib/track";
 import { Thumbs } from "../feedback/Thumbs";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { items as exampleItems, judge, realItems } from "@/lib/mock/interview";
+import { items as exampleItems, LEVEL_NAMES, matched, pick, realItems } from "@/lib/mock/interview";
 import { api } from "@/lib/api";
-import type { EvaluateRequest, EvaluateResponse, InterviewItem, Source } from "@/lib/types";
+import type { EvaluateRequest, EvaluateResponse, Evidence, InterviewItem, Source, Verdict } from "@/lib/types";
 import { createRecognition, narrate } from "@/lib/speech";
 
 // reasons: 서버가 판정한 이유. next: 서버가 고른 꼬리 질문
 // fallback: 서버가 답하지 못해 낱말로 판정함. followed: 꼬리 질문에 답함
-type Result = { said: string; first: boolean[]; hit: boolean[]; reasons?: string[]; next?: string | null; fallback?: boolean; followed?: boolean };
+// 판정 근거: verdicts·quotes·evidence는 서버 판정, words는 단어 판정에서 찾은 단어
+type Result = {
+  said: string; first: boolean[]; hit: boolean[]; reasons?: string[]; next?: string | null; fallback?: boolean; followed?: boolean;
+  verdicts?: Verdict[]; quotes?: (string | null)[]; evidence?: Evidence[][]; words?: (string | null)[];
+};
+
+/** 핵심 하나의 판정 이름 */
+function status(r: Result, i: number): string {
+  if (r.hit[i]) return "짚음";
+  return r.verdicts?.[i] === "mentioned" ? "언급만 함" : "빠짐";
+}
+
+const lines = (e: Evidence) => e.path + " " + (e.startLine === e.endLine ? e.startLine + "줄" : e.startLine + "~" + e.endLine + "줄");
 
 const WAIT_MS = 15000;
 type Phase = "intro" | "answer" | "feedback" | "report";
@@ -36,6 +48,8 @@ export function Interview({
   const items = useMemo(() => (real ? realItems(real) : exampleItems), [real]);
   const [phase, setPhase] = useState<Phase>("intro");
   const [count, setCount] = useState(Math.min(3, items.length));
+  // 난이도가 섞이게 고르고 쉬운 질문부터 묻는다
+  const asked = useMemo(() => pick(items, count), [items, count]);
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState("");
   const [follow, setFollow] = useState<string | null>(null);
@@ -50,7 +64,7 @@ export function Interview({
   const wanted = useRef(false);
   const hush = useRef<() => void>(() => {});
 
-  const item = items[index];
+  const item = asked[index];
   const result = results[index];
   const missing = result ? item.points.filter((_, i) => !result.hit[i]) : [];
 
@@ -156,7 +170,7 @@ export function Interview({
       track("interview_done", {
         items: count,
         hit: results.reduce((n, r) => n + r.hit.filter(Boolean).length, 0),
-        total: items.slice(0, count).reduce((n, x) => n + x.points.length, 0),
+        total: asked.reduce((n, x) => n + x.points.length, 0),
       });
     setPhase("report");
   }
@@ -211,7 +225,8 @@ export function Interview({
       reply = await evaluate(said);
       setJudging(false);
     }
-    const hit = reply ? reply.results.map((r) => r.hit) : judge(item, said);
+    const words = reply ? undefined : matched(item, said);
+    const hit = reply ? reply.results.map((r) => r.hit) : words!.map((w) => w !== null);
     setResults((all) => {
       const next = [...all];
       next[index] = {
@@ -219,6 +234,10 @@ export function Interview({
         hit,
         first: follow ? all[index].first : hit,
         reasons: reply?.results.map((r) => r.reason),
+        verdicts: reply?.results.map((r) => r.verdict),
+        quotes: reply?.results.map((r) => r.quote),
+        evidence: reply?.results.map((r) => r.evidence),
+        words,
         next: reply?.followUp,
         fallback: !!real && !!said && !reply,
         followed: !!follow,
@@ -269,7 +288,7 @@ export function Interview({
     );
 
   if (phase === "report") {
-    const total = items.slice(0, count).reduce((n, x) => n + x.points.length, 0);
+    const total = asked.reduce((n, x) => n + x.points.length, 0);
     const got = results.reduce((n, r) => n + r.hit.filter(Boolean).length, 0);
     return (
       <article className="interview">
@@ -278,7 +297,7 @@ export function Interview({
           핵심 {total}개 중 <b>{got}개</b>를 짚었습니다.
         </p>
         <ol className="report">
-          {items.slice(0, count).map((x, i) => {
+          {asked.map((x, i) => {
             const r = results[i];
             const before = r.first.filter(Boolean).length;
             const after = r.hit.filter(Boolean).length;
@@ -290,7 +309,12 @@ export function Interview({
                   {x.points.length}개 중 {after}개
                   {after > before && " (꼬리 질문 전에는 " + before + "개)"}
                 </p>
-                {lacks.length > 0 && <p className="lacks">빠진 핵심: {lacks.map((p) => p.label).join(", ")}</p>}
+                {x.q.level && <p>난이도 {LEVEL_NAMES[x.q.level]}</p>}
+                {lacks.length > 0 && (
+                  <p className="lacks">
+                    빠진 핵심: {lacks.map((p) => p.label + (r.verdicts?.[x.points.indexOf(p)] === "mentioned" ? " (언급만 함)" : "")).join(", ")}
+                  </p>
+                )}
                 <button className="link" onClick={() => go(x.path)}>{x.where} 화면에서 다시 보기</button>
               </li>
             );
@@ -314,6 +338,7 @@ export function Interview({
 
       <section className="interviewer">
         <b>{follow && phase === "answer" ? "꼬리 질문" : "면접관"}</b>
+        {item.q.level && <span className="level" data-level={item.q.level}>난이도 {LEVEL_NAMES[item.q.level]}</span>}
         <h1 aria-live="polite">{phase === "answer" ? line : item.q.q}</h1>
         {phase === "feedback" && <p>{line}</p>}
         <button className="replay" onClick={() => { stopMic(); setReplay((n) => n + 1); }}>다시 듣기</button>
@@ -359,14 +384,27 @@ export function Interview({
             <h2>
               핵심 {item.points.length}개 중 {item.points.length - missing.length}개를 짚었어요
             </h2>
+            {result.fallback && <p className="basis">AI가 시간 안에 답하지 못해 핵심 단어가 있는지로 판정했어요.</p>}
             <ul>
               {item.points.map((p, i) => (
-                <li key={p.label} data-hit={result.hit[i]}>
+                <li key={p.label} data-hit={result.hit[i]} data-verdict={result.verdicts?.[i]}>
                   <b>
-                    {result.hit[i] ? "짚음" : "빠짐"}: {p.label}
+                    {status(result, i)}: {p.label}
                   </b>
                   <p>{p.why}</p>
                   {result.reasons?.[i] && <p>{result.reasons[i]}</p>}
+                  {result.quotes?.[i] && <p className="basis">근거가 된 내 답변: “{result.quotes[i]}”</p>}
+                  {result.evidence?.[i]?.length ? (
+                    <p className="basis">
+                      코드에서 확인할 곳: {result.evidence[i].map(lines).join(", ")}{" "}
+                      <button className="link" onClick={() => go(item.path)}>코드 보기</button>
+                    </p>
+                  ) : null}
+                  {result.words && (
+                    <p className="basis">
+                      {result.words[i] ? "답변에 '" + result.words[i] + "'이(가) 있어 짚은 것으로 봤어요." : "이 핵심의 단어가 답변에 없었어요."}
+                    </p>
+                  )}
                 </li>
               ))}
             </ul>

@@ -12,6 +12,8 @@ export type Question = {
   evidence?: Evidence[];
   /** 근거 없이 추정한 내용 */
   inferred?: boolean;
+  /** 난이도: 1 기본, 2 심화, 3 압박. 예시 프로젝트와 이전에 만든 결과에는 없다 */
+  level?: 1 | 2 | 3;
 };
 
 export type CodeNote = {
@@ -114,9 +116,11 @@ export type EvaluateRequest = {
   sources: Source[];
 };
 
+export type Verdict = "used" | "mentioned" | "notUsed";
+
 export type EvaluateResponse = {
   results: {
-    verdict: "used" | "mentioned" | "notUsed";
+    verdict: Verdict;
     hit: boolean;
     quote: string | null;
     reason: string;
