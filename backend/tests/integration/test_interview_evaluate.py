@@ -27,6 +27,7 @@ def judged(first=None):
             {"verdict": "notUsed", "quote": "트랜잭션은 안 썼어요.", "reason": "안 썼다고 말함", "evidence": []},
             {"verdict": "mentioned", "quote": "", "reason": "말하지 않음", "evidence": []},
         ],
+        "followUpPoint": 3,
         "followUp": "실패한 요청은 어떻게 되나요?",
     }
 
@@ -73,20 +74,34 @@ def test_verdicts_quotes_and_evidence_are_checked_by_code(post):
 def test_quote_that_is_not_in_the_answer_is_not_a_hit(post):
     invented = {"verdict": "used", "quote": "낙관적 잠금을 썼습니다", "reason": "설명함", "evidence": []}
     response, _ = post(judged(invented))
+    # 판정을 코드가 바꿨으므로 화면에 보이는 이유도 그 까닭으로 바뀐다
     assert response.json()["results"][0] == {
-        "verdict": "used", "hit": False, "quote": None, "reason": "설명함", "evidence": [],
+        "verdict": "used", "hit": False, "quote": None, "reason": rules.NOT_FOUND_REASON, "evidence": [],
     }
+
+
+def test_used_with_a_negative_quote_becomes_not_used(post):
+    denied = {"verdict": "used", "quote": "트랜잭션은 안 썼어요.", "reason": "트랜잭션을 말함", "evidence": []}
+    first = post(judged(denied))[0].json()["results"][0]
+    assert (first["verdict"], first["hit"], first["reason"]) == ("notUsed", False, rules.NEGATED_REASON)
+
+
+@pytest.mark.parametrize("target", [1, 0, 9, None])
+def test_follow_up_is_dropped_unless_it_asks_about_a_missed_point(post, target):
+    reply = judged()
+    reply["followUpPoint"] = target  # 1번은 짚은 핵심이다
+    assert post(reply)[0].json()["followUp"] is None
 
 
 def test_no_follow_up_when_every_point_is_hit(post):
     hit = {"verdict": "used", "quote": "행 잠금", "reason": "설명함", "evidence": []}
-    reply = {"results": [hit, hit, hit], "followUp": "더 물을 것"}
+    reply = {"results": [hit, hit, hit], "followUpPoint": 1, "followUp": "더 물을 것"}
     assert post(reply)[0].json()["followUp"] is None
 
 
 @pytest.mark.parametrize("reply, status", [
-    ({"results": [], "followUp": ""}, 502),  # 판정 수가 다름
-    ({"results": [{"verdict": "maybe"}] * 3, "followUp": ""}, 502),
+    ({"results": [], "followUpPoint": 0, "followUp": ""}, 502),  # 판정 수가 다름
+    ({"results": [{"verdict": "maybe"}] * 3, "followUpPoint": 0, "followUp": ""}, 502),
     (rules.JudgeFailed("AI 호출에 실패했습니다."), 502),
 ])
 def test_unusable_judgement_is_a_502(post, reply, status):

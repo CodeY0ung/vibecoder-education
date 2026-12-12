@@ -154,6 +154,29 @@ def test_fifteen_questions_and_six_interview_items(tmp_path):
     assert [(p.label, p.keywords) for p in interview[0].points] == [("핵심", ("rowlock", "잠금")), ("둘째", ("rowlock", "잠금"))]
 
 
+def test_question_levels_and_interview_prefers_harder_questions(tmp_path):
+    def leveled(prompt):
+        data = question_answer(prompt)
+        # 첫 질문은 기본, 둘째는 모양이 다른 값, 나머지는 압박
+        for n, raw in enumerate(data["questions"]):
+            raw["level"] = 1 if n == 0 else "어려움" if n == 3 else 3
+        return data
+
+    client = FakeLlm(questions=leveled)
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    root, interview = asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+    [feature] = MapNodeSchema.dump(root)["children"]
+
+    assert [q["level"] for q in feature["questions"]][:3] == [1, 2, 3]  # 모양이 다르면 심화(2)
+    # 면접 항목은 기본 질문보다 심화와 압박 질문을 먼저 고른다
+    assert interview[0].question_id == "join-group-q2"
+    asked = next(r for r in client.requests if r.feature == "questions")
+    assert "level" in asked.schema["properties"]["questions"]["items"]["required"]
+
+
 def built(tmp_path, client):
     for name, text in SOURCES.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)

@@ -272,7 +272,7 @@ class MapBuilder:
 
         def parse(data: dict[str, Any]) -> tuple[tuple[rules.Question, ...], tuple[rules.InterviewItem, ...]]:
             questions: list[rules.Question] = []
-            items: list[rules.InterviewItem] = []
+            ready: list[tuple[rules.Question, rules.InterviewItem]] = []  # 면접 항목이 될 수 있는 질문
             seen = set(taken)
             for raw in data["questions"]:
                 texts = [raw["q"].strip(), raw["weak"].strip(), raw["strong"].strip()]
@@ -280,20 +280,25 @@ class MapBuilder:
                 if not all(texts) or same in seen or len(questions) == count:
                     continue
                 seen.add(same)
-                question = rules.Question(f"{node}-q{len(questions) + 1}", *texts, raw["followUp"].strip() or None)
+                question = rules.Question(
+                    f"{node}-q{len(questions) + 1}", *texts, raw["followUp"].strip() or None,
+                    level=rules.level(raw.get("level")),
+                )
                 questions.append(question)
                 points = tuple(
                     rules.Point(p["label"].strip(), p["why"].strip(), p["follow"].strip(), rules.keywords(p["keywords"]))
                     for p in raw["points"]
                 )
                 points = tuple(p for p in points if p.label and p.why and p.follow and p.keywords)[:3]
-                if len(items) < picks and len(points) >= 2:
-                    items.append(rules.InterviewItem(question.id, path, points))
+                if len(points) >= 2:
+                    ready.append((question, rules.InterviewItem(question.id, path, points)))
             if len(questions) < count:
                 raise ValueError(f"서로 다른 질문이 {count}개보다 적음")
-            if len(items) < picks:
+            if len(ready) < picks:
                 raise ValueError(f"points가 2~3개인 질문이 {picks}개보다 적음")
-            return tuple(questions), tuple(items)
+            # 면접관 모드는 심화와 압박 질문을 먼저 쓴다. 없으면 기본 질문도 쓴다
+            ready.sort(key=lambda pair: pair[0].level == 1)
+            return tuple(questions), tuple(item for _, item in ready[:picks])
 
         listed = "\n".join(f"- {q}" for q in made) or "(없음)"
         prompt = (

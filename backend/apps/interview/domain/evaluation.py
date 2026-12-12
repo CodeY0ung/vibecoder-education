@@ -90,18 +90,54 @@ def quoted(answer: str, quote: str) -> bool:
     return len(wanted) >= 2 and wanted in _flat(answer)
 
 
+# 하지 않았다, 모른다고 말하는 표현. '않도록', '않으면'처럼 목적이나 조건을 말하는 것은 뺀다
+_NEGATION = re.compile(
+    r"(?<![가-힣])(안|못)\s*(썼|쓰|씀|했|하|함|넣|붙|걸|만들|둠|뒀|두|챙|막)"
+    r"|지\s*(않|못)(?!\s*(도록|게|으려|으면|기\s*위해|기\s*때문))"
+    r"|모르겠|모릅|몰라|몰랐|잘\s*모르"
+    r"|필요\s*(가|는|도)?\s*없"
+    r"|\b(didn't|did\s+not|don't|do\s+not|never|not\s+use[d]?)\b",
+    re.IGNORECASE,
+)
+# 한 문장 안에서 앞뒤 말을 나누는 곳 ('A는 안 썼지만 B는 했습니다')
+# '~다고 생각했다'처럼 말을 옮기는 '고'에서는 나누지 않는다
+_CLAUSE = re.compile(r"지만|는데|그리고|하지만|그런데|(?<=[가-힣])(?<![다라])고\s|[.,!?;\n]|\bbut\b", re.IGNORECASE)
+
+NOT_FOUND_REASON = "AI가 근거로 든 문장이 답변에서 확인되지 않아 짚은 것으로 보지 않았습니다."
+NEGATED_REASON = "답변에서 이 부분은 하지 않았거나 모른다고 말해서 짚은 것으로 보지 않았습니다."
+
+
+def negated(quote: str, label: str = "") -> bool:
+    """인용문이 그 핵심을 하지 않았다거나 모른다고 말하면 True.
+
+    핵심의 낱말이 나오는 마디만 본다. 낱말이 나오는 마디가 없으면 모든 마디를 본다.
+    보는 마디가 모두 부정이어야 True다 ('A는 안 썼지만 B는 했습니다'에서 B는 짚은 것이다).
+    """
+    clauses = [part for part in _CLAUSE.split(quote) if part and part.strip()]
+    words = [_flat(word) for word in label.split() if len(_flat(word)) >= 2]
+    about = [part for part in clauses if any(word in _flat(part) for word in words)]
+    checked = about or clauses
+    return bool(checked) and all(_NEGATION.search(part) for part in checked)
+
+
 def evaluation(raw: dict[str, Any], points: Sequence[Point], answer: str, sources: Sequence[Source]) -> Evaluation:
     """모델의 판정을 받아 인용문, 근거 줄, 맞힘 여부를 코드로 정한다. 형식이 다르면 ValueError."""
     judged = raw["results"]
     if len(judged) != len(points):
         raise ValueError("판정 수가 핵심 수와 다름")
     results = []
-    for item in judged:
+    for point, item in zip(points, judged):
         verdict = item["verdict"]
         if verdict not in ("used", "mentioned", "notUsed"):
             raise ValueError("verdict 값이 다름")
         quote = item["quote"].strip()
         found = quoted(answer, quote)
+        reason = item["reason"].strip()
+        # 코드가 판정을 바꾸면 화면에 보이는 이유도 그 까닭으로 바꾼다
+        if verdict == "used" and found and negated(quote, point.label):
+            verdict, reason = "notUsed", NEGATED_REASON
+        elif verdict == "used" and not found:
+            reason = NOT_FOUND_REASON
         evidence = []
         for cited in item["evidence"]:
             index = cited["source"]
@@ -111,10 +147,13 @@ def evaluation(raw: dict[str, Any], points: Sequence[Point], answer: str, source
                     evidence.append(Evidence(source.path, cited["from"], cited["to"]))
         results.append(Result(
             verdict=verdict, hit=verdict == "used" and found, quote=quote if found else None,
-            reason=item["reason"].strip(), evidence=tuple(evidence),
+            reason=reason, evidence=tuple(evidence),
         ))
-    missed = any(not result.hit for result in results)
-    return Evaluation(tuple(results), (raw["followUp"].strip() or None) if missed else None)
+    # 꼬리 질문은 짚지 못한 핵심을 물을 때만 쓴다. 아니면 화면이 그 핵심의 준비된 꼬리 질문을 쓴다
+    target = raw.get("followUpPoint")
+    aimed = isinstance(target, int) and 1 <= target <= len(results) and not results[target - 1].hit
+    follow_up = raw["followUp"].strip() if aimed else ""
+    return Evaluation(tuple(results), follow_up or None)
 
 
 class RateLimit:

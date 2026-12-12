@@ -75,6 +75,7 @@ class QuestionSchema(_Part):
     follow_up: str | None = None
     evidence: list[EvidenceSchema] | None = None
     inferred: bool
+    level: int  # 1 기본, 2 심화, 3 압박
 
 
 class PointSchema(_Part):
