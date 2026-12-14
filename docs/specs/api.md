@@ -174,7 +174,7 @@ type Analysis = {
 
 ## 지도 형식: MapNode
 
-원본은 [`frontend/lib/types.ts`](../../frontend/lib/types.ts)입니다. 예시는 `frontend/lib/data.ts`의 "모여봐"입니다.
+원본은 [`frontend/lib/types/map.ts`](../../frontend/lib/types/map.ts)입니다. 예시는 `frontend/lib/data.ts`의 "모여봐"입니다.
 
 ```ts
 type Evidence = { path: string; startLine: number; endLine: number };
@@ -359,7 +359,7 @@ type Consent = { keepText: boolean; training: boolean };  // 기본은 둘 다 f
 
 | 경로 | 내용 |
 | --- | --- |
-| `GET /api/admin/summary?days=7\|30\|90` | 기간의 집계와 직전 같은 기간의 개요, 경고 문장. 형식은 `frontend/lib/types.ts`의 `AdminSummary`. 표본이 5건보다 적은 세부 항목은 "5건 미만 합계"로 합쳐집니다 |
+| `GET /api/admin/summary?days=7\|30\|90` | 기간의 집계와 직전 같은 기간의 개요, 경고 문장. 형식은 `frontend/lib/types/admin.ts`의 `AdminSummary`. 표본이 5건보다 적은 세부 항목은 "5건 미만 합계"로 합쳐집니다 |
 | `GET /api/admin/settings`, `PUT /api/admin/settings` | `{ values, canEdit, needsApproval, pending: { name, value, actor }[] }`. `ADMIN_USERS`에 관리자가 둘 이상이면 `PUT`은 변경을 `pending`에 올리기만 하고, 올린 사람이 아닌 관리자가 `POST /api/admin/settings/{name}/approve`를 불러야 반영됩니다(자기 것을 승인하거나 기다리는 변경이 없으면 409). `DELETE /api/admin/settings/{name}/pending`은 올린 변경을 버립니다. 관리자가 한 명이면 바로 반영됩니다. `PUT`의 본문은 `{ name, value }`. 바꿀 수 있는 값: `running_jobs`, `queued_jobs`, `analyses_per_client_hour`, `analyses_total_hour`, `daily_cost_limit`(달러, 넘으면 LLM 호출을 멈춤), `admins` |
 | `GET·POST /api/admin/notes`, `PATCH /api/admin/notes/{id}` | 관리자가 남기는 기록(제한값 조정 제안, 파서 추가 대상 등). 영역은 `limits`, `parser`, `effort`, `quality`, `interview`, `ask` |
 | `GET /api/admin/audits` | 최근 100건의 `{ at, actor, action }` |
