@@ -1,0 +1,63 @@
+# API 명세: 면접
+
+공통 규칙(JSON 이름, 오류 형식, 로그인 쿠키)과 API 목록은 [api.md](api.md)에 있습니다. 이 문서는 윤성혜 담당입니다.
+
+## 면접 형식: InterviewItem (FR-17, FR-18)
+
+```ts
+type InterviewItem = {
+  questionId: string;                  // 지도 안의 질문 id
+  path: string[];                      // 그 질문이 있는 노드까지의 id (root 제외)
+  points: {
+    label: string;                     // 짚어야 하는 핵심
+    why: string;                       // 왜 필요한지
+    follow: string;                    // 빠졌을 때의 꼬리 질문
+    keywords: string[];                // 소문자, 공백 없음. 하나라도 답변에 있으면 짚음
+  }[];
+};
+```
+
+항목은 6개, 항목마다 `points`는 2~3개입니다. 실제 분석 결과의 판정은 [`POST /api/interview/evaluate`](#post-apiinterviewevaluate-fr-19)가 합니다. `keywords`는 예시 프로젝트와, 판정 요청이 실패했을 때 프론트가 쓰는 대체 판정용입니다(답변에서 공백을 없애고 소문자로 바꾼 뒤 포함 여부).
+
+## POST /api/interview/evaluate (FR-19)
+
+```ts
+type EvaluateRequest = {
+  question: string;
+  points: { label: string; why: string }[];
+  answer: string;
+  sources: { path: string; startLine: number; source: string }[];
+};
+
+type EvaluateResponse = {
+  results: {                           // points와 같은 순서
+    verdict: "used" | "mentioned" | "notUsed";
+    hit: boolean;                      // verdict가 used일 때만 true
+    quote: string | null;              // 판정의 근거가 된 답변 속 문장. 답변에 없으면 null
+    reason: string;
+    evidence: Evidence[];
+  }[];
+  followUp: string | null;
+};
+```
+
+- `used`는 그 핵심을 실제로 했거나 설명함, `mentioned`는 단어만 언급함, `notUsed`는 안 했다고 말했거나 다루지 않음입니다.
+- `quote`는 서버 코드가 답변에 실제로 있는지 확인합니다. 확인되지 않으면 `hit`는 false입니다.
+- 서버는 답변을 저장하거나 로그에 남기지 않습니다.
+- 요청 한도를 넘으면 429, LLM 호출에 실패하면 502입니다. 프론트는 오류이거나 15초 안에 응답이 없으면 `keywords` 판정으로 이어 갑니다.
+
+## PDF 내보내기와 불러오기 (FR-29): 브라우저에서 처리
+
+서버 API가 없습니다. PDF에 담는 형식은 다음과 같고, `Analysis`를 바꾸면 이 형식에 영향이 있습니다.
+
+```ts
+type ProjectArchive = {
+  version: 1;
+  analysis: Analysis;
+  known: string[];                     // 준비됨으로 표시한 질문 id
+};
+```
+
+- 본문: 1분 소개, 영역과 기능의 설명, 선택·대안·한계, 질문 15개와 두 답변, 준비 상태. 한글 글꼴을 PDF에 포함합니다.
+- 첨부 파일 `project.json`: `ProjectArchive` 전체(UTF-8). 화면 복원은 이 첨부만 사용합니다.
+- 불러올 때: 20MB를 넘는 파일은 거절합니다. PDF는 믿을 수 없는 입력이므로 `project.json`의 형식과 지도 조건을 검사하고, 내용은 글자로만 화면에 보여 줍니다. 모르는 `version`은 안내하고 열지 않습니다.

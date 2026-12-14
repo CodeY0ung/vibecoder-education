@@ -29,4 +29,4 @@
 - 화면은 아직 백엔드를 호출하지 않습니다. 저장소 분석, LLM, RAG는 연결되어 있지 않습니다.
 - 모든 내용은 `frontend/lib/data.ts`의 예시 프로젝트 "모여봐"입니다.
 - 준비 상태는 브라우저 localStorage에 저장됩니다.
-- 실제 분석을 붙일 때는 `frontend/lib/types.ts`의 `MapNode` 형태로 결과를 만들면 화면을 그대로 쓸 수 있습니다.
+- 실제 분석을 붙일 때는 `frontend/lib/types/map.ts`의 `MapNode` 형태로 결과를 만들면 화면을 그대로 쓸 수 있습니다.

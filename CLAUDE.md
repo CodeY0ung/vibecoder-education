@@ -12,7 +12,7 @@
 | 이우영 | 2. 분석 품질: 분석 흐름과 단계별 프롬프트, 결과 형식, 근거 줄 검증, 여러 언어 | 관리자: 사용 지표, 관리자 화면, 한도 설정 | `backend/apps/analysis`의 2번 파일, `backend/apps/admin` | `frontend/components/map`, `frontend/components/admin` | `feat/quality` |
 | 박소연 | 3. 질문 도우미: 코드 검색, 답변, 근거 없음 처리, 추측 모드 | DB: Docker의 DB, 연결, 백업 | `backend/apps/rag`, DB 연결 코드 | `frontend/components/assistant`, `frontend/lib/speech.ts`, `infra/`의 DB 설정 | `feat/rag` |
 | 윤성혜 (`6y666-sh`) | 4. 면접: 질문 만들기, 답변 판정, 피드백, PDF | 배포: 서버, Docker Compose, 자동 검사 | `backend/apps/interview`, `backend/apps/analysis`의 4번 파일 | `frontend/components/interview`, `frontend/components/summary`, `infra/`(DB 설정 제외), `.github/` | `feat/interview` |
-| 공통 | 바꾸기 전에 팀에 알림 | - | `backend/core`(`auth.py` 제외), `backend/main.py`, `backend/apps/_template`, `backend/tests/architecture` | `frontend/components/App.tsx`, `theme`, `tour`, `feedback`, `frontend/lib/api.ts`, `frontend/lib/types.ts`, `frontend/lib/track.ts`, `frontend/lib/mock`, `docs/` | - |
+| 공통 | 바꾸기 전에 팀에 알림 | - | `backend/core`(`auth.py` 제외), `backend/main.py`, `backend/apps/_template`, `backend/tests/architecture` | `frontend/components/App.tsx`, `theme`, `tour`, `feedback`, `frontend/lib/api.ts`, `frontend/lib/types/common.ts`·`index.ts`, `frontend/lib/track.ts`, `frontend/lib/mock`, `docs/` | - |
 
 `backend/apps/analysis`의 파일별 담당(1·2·4번)은 `backend/apps/analysis/CLAUDE.md`에 있다.
 
@@ -34,6 +34,6 @@
 ## 명세
 
 - 작업 전에 `docs/specs/README.md`, `docs/specs/api.md`, 자기 이름이나 기능 번호가 붙은 작업이 있는 명세(`frontend.md`, `backend.md`, `ai.md`, `infra.md`)를 읽는다.
-- 프론트와 백엔드가 주고받는 형식은 `docs/specs/api.md`가 기준이다. 임의로 바꾸지 않고, 바꿔야 하면 사용자에게 이유를 알린다.
+- 프론트와 백엔드가 주고받는 형식은 `docs/specs/api.md`(공통 규칙과 목록)와 담당자별 `api-input.md`(정보남), `api-quality.md`(이우영), `api-rag.md`(박소연), `api-interview.md`(윤성혜)가 기준이다. 임의로 바꾸지 않고, 바꿔야 하면 사용자에게 이유를 알린다.
 - 명세에 없거나 명세가 코드와 다르면 추측하지 말고 사용자에게 묻는다.
 - 큰 작업은 계획을 먼저 보여 주고, 명세의 작업 하나씩 진행한다.
