@@ -12,6 +12,7 @@ from typing import Any, TypeVar
 
 from apps.analysis.app import map_prompts as prompts
 from apps.analysis.app.llm_gateway import LlmGateway
+from apps.analysis.app.question_builder import QuestionBuilder
 from apps.analysis.domain import candidates as snippets
 from apps.analysis.domain import languages
 from apps.analysis.domain import map as rules
@@ -46,6 +47,7 @@ class _Feature:
 class MapBuilder:
     def __init__(self, gateway: LlmGateway) -> None:
         self._gateway = gateway
+        self._questions = QuestionBuilder(self._ask).make  # 면접 질문은 4번 면접 담당 파일에서 만든다
 
     async def build(
         self, folder: Path, outline: Outline, name: str, on_step: Callable[[int], None] = lambda _: None
@@ -263,45 +265,6 @@ class MapBuilder:
             logger.warning("verify failed")
             return set()
         return {step.id for step in named if judged.get(step.id)}
-
-    async def _questions(
-        self, node: str, path: tuple[str, ...], about: str, count: int, picks: int, made: tuple[str, ...]
-    ) -> tuple[tuple[rules.Question, ...], tuple[rules.InterviewItem, ...]]:
-        """질문 count개와, 그중 처음 picks개의 면접 항목."""
-        taken = {rules.same_question(q) for q in made}
-
-        def parse(data: dict[str, Any]) -> tuple[tuple[rules.Question, ...], tuple[rules.InterviewItem, ...]]:
-            questions: list[rules.Question] = []
-            items: list[rules.InterviewItem] = []
-            seen = set(taken)
-            for raw in data["questions"]:
-                texts = [raw["q"].strip(), raw["weak"].strip(), raw["strong"].strip()]
-                same = rules.same_question(texts[0])
-                if not all(texts) or same in seen or len(questions) == count:
-                    continue
-                seen.add(same)
-                question = rules.Question(f"{node}-q{len(questions) + 1}", *texts, raw["followUp"].strip() or None)
-                questions.append(question)
-                points = tuple(
-                    rules.Point(p["label"].strip(), p["why"].strip(), p["follow"].strip(), rules.keywords(p["keywords"]))
-                    for p in raw["points"]
-                )
-                points = tuple(p for p in points if p.label and p.why and p.follow and p.keywords)[:3]
-                if len(items) < picks and len(points) >= 2:
-                    items.append(rules.InterviewItem(question.id, path, points))
-            if len(questions) < count:
-                raise ValueError(f"서로 다른 질문이 {count}개보다 적음")
-            if len(items) < picks:
-                raise ValueError(f"points가 2~3개인 질문이 {picks}개보다 적음")
-            return tuple(questions), tuple(items)
-
-        listed = "\n".join(f"- {q}" for q in made) or "(없음)"
-        prompt = (
-            f"질문 수: {count}\npoints를 채울 질문: 처음 {picks}개\n\n{about}\n\n## 이미 만든 질문\n{listed}"
-        )
-        return await self._ask(
-            "questions", prompts.QUESTION_SYSTEM, prompt, prompts.QUESTION_SCHEMA, "medium", parse, again="medium"
-        )
 
     async def _talk(self, feature: str, system: str, prompt: str) -> dict[str, Any]:
         """말로 하는 설명. 코드 이름이 섞이면 한 번 다시 만든다."""
