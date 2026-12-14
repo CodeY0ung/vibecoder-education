@@ -14,7 +14,7 @@
 
 - BC끼리는 서로 import하지 않는다. 데이터는 ID나 API 응답으로 주고받는다.
 - 외부 의존(DB, LLM, GitHub)은 `app/ports/output.py`에 추상 클래스로 정의하고 `adapter/outbound`에서 구현한다.
-- 기존 BC의 라우터는 `main.py`에 이미 등록돼 있다. 새 BC를 만들 때만 `include_router`를 추가한다.
+- 라우터는 `main.py`가 `apps/<BC>/adapter/inbound/api.py`의 `router`를 찾아 자동으로 등록한다. 새 BC를 만들어도 `main.py`는 고치지 않는다. `_`로 시작하는 폴더는 등록하지 않는다.
 - 요청·응답 스키마는 `core/schema.py`의 `ApiModel`을 상속한다(JSON은 camelCase).
 - 환경 변수는 `core/config.py`에서만 읽는다.
 - 끝내기 전에 `pytest`를 통과시킨다. 계층 검사는 `tests/architecture`에 있다.
