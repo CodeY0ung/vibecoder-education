@@ -21,7 +21,7 @@ from apps.analysis.domain.job import Repository
 from apps.analysis.domain.limits import Limits
 from core import auth
 from main import app
-from tests.integration.test_analyses import FakeSource, make_service
+from tests.input.test_analyses import FakeSource, make_service
 
 TOKEN = "gho_user_token_value"
 

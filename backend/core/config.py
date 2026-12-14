@@ -1,32 +1,20 @@
-"""환경 설정. 환경 변수는 이 파일에서만 읽는다."""
+"""환경 설정. 환경 변수는 이 파일과 core/settings/에서만 읽는다.
+
+설정 값은 사람별 파일(core/settings/)에 두고, 여기서는 모으기만 한다. 새 값은 자기 파일에 추가한다.
+"""
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
+
+from core.settings.admin import AdminSettings
+from core.settings.common import CommonSettings
+from core.settings.db import DbSettings
+from core.settings.input import InputSettings
 
 
-class Settings(BaseSettings):
+class Settings(CommonSettings, InputSettings, AdminSettings, DbSettings):
     model_config = SettingsConfigDict(env_file=Path(__file__).resolve().parents[1] / ".env", extra="ignore")
-
-    app_name: str = "vibecoder-education"
-    frontend_base_url: str = "http://localhost:3000"
-    backend_base_url: str = "http://localhost:8000"  # OAuth 콜백 주소를 만들 때 쓴다
-    llm_provider: str = "anthropic"  # 개발할 때만 claude-cli (Claude Code 헤드리스)
-    llm_api_key: str = ""
-    llm_model: str = ""
-    github_token: str = ""
-    database_url: str = ""
-    metrics_db: str = ""  # 사용 지표 파일. 비우면 backend/data/metrics.sqlite3
-    llm_input_price: float = 0.10  # 100만 토큰당 달러. 관리자 화면의 비용 추정에만 쓴다 (Haiku 5.5 기준)
-    llm_output_price: float = 0.50
-    admin_users: str = ""  # 관리자 화면을 볼 사용자 id. 쉼표로 구분 (예: github:12345)
-    session_secret: str = ""
-    github_client_id: str = ""
-    github_client_secret: str = ""
-    google_client_id: str = ""
-    google_client_secret: str = ""
-    kakao_client_id: str = ""
-    kakao_client_secret: str = ""
 
 
 @lru_cache(maxsize=1)

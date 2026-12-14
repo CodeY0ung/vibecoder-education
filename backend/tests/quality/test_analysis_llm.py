@@ -19,7 +19,7 @@ from apps.analysis.domain.limits import Limits
 from apps.analysis.domain.llm import LlmReply, LlmRequest
 from apps.analysis.domain.rate_limit import HOUR, RateLimit
 from main import app
-from tests.integration.test_analyses import URL, make_service
+from tests.input.test_analyses import URL, make_service
 
 SCHEMA = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"], "additionalProperties": False}
 SECRET_CODE = "def very_private_function(): pass"
