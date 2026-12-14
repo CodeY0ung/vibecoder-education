@@ -4,6 +4,7 @@
 
 @docs/specs/README.md
 @docs/specs/api.md
+@docs/specs/api-quality.md
 @docs/specs/frontend.md
 @docs/specs/backend.md
 @docs/specs/ai.md

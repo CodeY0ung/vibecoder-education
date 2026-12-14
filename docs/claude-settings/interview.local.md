@@ -4,6 +4,7 @@
 
 @docs/specs/README.md
 @docs/specs/api.md
+@docs/specs/api-interview.md
 @docs/specs/frontend.md
 @docs/specs/ai.md
 @docs/specs/infra.md

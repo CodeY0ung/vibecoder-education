@@ -34,6 +34,6 @@
 ## 명세
 
 - 작업 전에 `docs/specs/README.md`, `docs/specs/api.md`, 자기 이름이나 기능 번호가 붙은 작업이 있는 명세(`frontend.md`, `backend.md`, `ai.md`, `infra.md`)를 읽는다.
-- 프론트와 백엔드가 주고받는 형식은 `docs/specs/api.md`가 기준이다. 임의로 바꾸지 않고, 바꿔야 하면 사용자에게 이유를 알린다.
+- 프론트와 백엔드가 주고받는 형식은 `docs/specs/api.md`(공통 규칙과 목록)와 담당자별 `api-input.md`(정보남), `api-quality.md`(이우영), `api-rag.md`(박소연), `api-interview.md`(윤성혜)가 기준이다. 임의로 바꾸지 않고, 바꿔야 하면 사용자에게 이유를 알린다.
 - 명세에 없거나 명세가 코드와 다르면 추측하지 말고 사용자에게 묻는다.
 - 큰 작업은 계획을 먼저 보여 주고, 명세의 작업 하나씩 진행한다.
