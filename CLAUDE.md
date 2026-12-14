@@ -12,6 +12,7 @@
 | 2. 분석 품질 | 분석 흐름과 단계별 프롬프트, 결과 형식, 근거 줄 검증, 여러 언어 | `backend/apps/analysis`의 흐름·프롬프트·결과 검사 부분 | `frontend/components/map` | 이우영 | `feat/quality` |
 | 3. 질문 도우미 | 코드 검색, 답변, 근거 없음 처리, 추측 모드 | `backend/apps/rag` | `frontend/components/assistant`, `frontend/lib/speech.ts` | 박소연 | `feat/rag` |
 | 4. 면접 | 질문 만들기, 답변 판정, 피드백, PDF | `backend/apps/interview`, `backend/apps/analysis/app/question_builder.py`, `question_prompts.py` | `frontend/components/interview`, `frontend/components/summary` | 윤성혜 (`6y666-sh`) | `feat/interview` |
+| 관리자 | 사용 지표, 관리자 화면, 한도 설정 | `backend/apps/admin` | `frontend/components/admin` | 이우영 | `feat/quality` |
 | 계정과 로그인 | 로그인, 가입, 탈퇴 | `backend/apps/accounts`, `backend/core/auth.py` | `frontend/components/account` | `cloverky` | `feat/backend` |
 | 배포 | 배포, 자동 검사 | `infra/`, `.github/` | - | `6y666-sh` | `feat/infra` |
 | 공통 | 바꾸기 전에 팀에 알림 | `backend/core`, `backend/main.py`, `backend/apps/_template`, `backend/tests/architecture` | `frontend/components/App.tsx`, 그 밖의 `frontend/components`, `frontend/lib/api.ts`, `frontend/lib/types.ts`, `frontend/lib/mock` | 전원 | - |
