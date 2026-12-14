@@ -6,7 +6,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from apps.analysis.app import question_prompts as prompts
-from apps.analysis.domain import map as rules
+from apps.analysis.domain import questions as rules
 
 Ask = Callable[..., Awaitable[Any]]
 
