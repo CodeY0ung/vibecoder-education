@@ -12,20 +12,22 @@
 
 ## 목록
 
-| 메서드와 경로 | 담당 | BC | 단계 | 상태 |
+| 메서드와 경로 | 담당 기능 | BC | 단계 | 상태 |
 | --- | --- | --- | --- | --- |
 | `GET /health` | 공통 | - | 1차 | 구현됨 |
-| `POST /api/projects` | 백엔드 | `projects` | 1차 | 형식 검증만 구현 |
-| `/api/auth/...`, `/api/me` | 백엔드 | `accounts` | 1차 | 예정 |
-| `POST /api/analyses` | AI | `analysis` | 1차 | 예정 |
-| `POST /api/analyses/upload` | AI | `analysis` | 1차 | 예정 |
-| `GET /api/analyses/{id}` | AI | `analysis` | 1차 | 예정 |
-| `DELETE /api/analyses/{id}` | AI | `analysis` | 1차 | 예정 |
-| `POST /api/ask` | AI | `rag` | 1차 | 예정 |
-| `POST /api/interview/evaluate` | AI | `interview` | 1차 | 예정 |
-| `POST /api/bug-reports` | 백엔드 | `accounts` | 2차 | 초안 |
+| `POST /api/projects` | 1 | `projects` | 1차 | 형식 검증만 구현 |
+| `/api/auth/...`, `/api/me` | 로그인·계정 (정보남) | `accounts` | 1차 | 예정 |
+| `POST /api/analyses` | 1 (결과 형식은 2) | `analysis` | 1차 | 예정 |
+| `POST /api/analyses/upload` | 1 | `analysis` | 1차 | 예정 |
+| `GET /api/analyses/{id}` | 1 (결과 형식은 2) | `analysis` | 1차 | 예정 |
+| `DELETE /api/analyses/{id}` | 1 | `analysis` | 1차 | 예정 |
+| `POST /api/ask` | 3 | `rag` | 1차 | 예정 |
+| `POST /api/interview/evaluate` | 4 | `interview` | 1차 | 예정 |
+| `POST /api/bug-reports` | 로그인·계정 (정보남) | `accounts` | 2차 | 초안 |
 | `POST /api/events` | 공통 | `admin` | 1차 | 구현됨 (12/08) |
 | `GET /api/admin/summary`, `GET /api/admin/audits` | 공통 | `admin` | 1차 | 구현됨 (12/08) |
+
+담당 기능의 번호는 1. 분석 입력·속도, 2. 분석 품질, 3. 질문 도우미, 4. 면접입니다.
 
 ## 흐름
 
