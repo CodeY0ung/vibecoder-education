@@ -1,4 +1,5 @@
 import { allNodes, project } from "@/lib/mock/data";
+import { Intro } from "./Intro";
 
 export function Summary({ known, go }: { known: Set<string>; go: (path: string[]) => void }) {
   const nodes = allNodes();
@@ -8,12 +9,9 @@ export function Summary({ known, go }: { known: Set<string>; go: (path: string[]
 
   return (
     <article className="summary">
-      <h1>면접 전 요약</h1>
+      <h1>면접 준비</h1>
 
-      <section>
-        <h2>1분 소개</h2>
-        <p className="pitch">{project.pitch}</p>
-      </section>
+      <Intro project={project} />
 
       <section>
         <h2>선택의 이유</h2>

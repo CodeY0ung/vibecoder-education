@@ -60,6 +60,37 @@ type EvaluateResponse = {
 - 서버는 답변을 저장하거나 로그에 남기지 않습니다.
 - 요청 한도를 넘으면 429, LLM 호출에 실패하면 502입니다. 프론트는 오류이거나 15초 안에 응답이 없으면 `keywords` 판정으로 이어 갑니다.
 
+## POST /api/interview/intro: 면접 준비의 1분·3분 소개
+
+면접 준비 화면에서 "1분·3분 소개 만들기"를 누를 때 부릅니다. 분석 과정과는 따로 돌아갑니다.
+
+```ts
+type IntroPart = {
+  name: string;
+  tech: string;
+  summary: string;
+  pitch?: string;
+  why?: { choice: string; alternative: string; limit: string } | null;
+};
+
+type IntroRequest = {
+  project: IntroPart;                  // 지도의 root
+  features: IntroPart[];               // root의 children, 10개까지
+  role: string;                        // 사용자가 적은 본인 역할, 300자까지. 없으면 ""
+};
+
+type IntroResponse = {
+  oneMinute: string;                   // 공백 포함 약 300자
+  threeMinute: string;                 // oneMinute로 시작하고 약 900자
+  toConfirm: string[];                 // 근거가 없어 본인이 직접 채워야 하는 부분
+};
+```
+
+- 코드는 보내지 않고 분석 결과의 설명만 보냅니다. 서버는 받은 설명과 역할, 만든 소개를 저장하거나 로그에 남기지 않습니다.
+- 분석 결과에 없는 기능, 수치, 성과, 만든 이유는 지어내지 않고 "(확인 필요)"로 남기며 `toConfirm`에 적습니다. 역할이 비어 있으면 역할도 "(확인 필요)"입니다.
+- 3분 소개는 서버 코드가 1분 소개 뒤에 모델이 쓴 뒷부분을 이어 붙여 만듭니다. 그래서 1분 소개가 늘 3분 소개의 앞부분입니다.
+- 설명이 1만 2천 자를 넘거나 역할이 300자를 넘으면 413, 같은 주소에서 10분에 20번을 넘으면 429, LLM 호출에 실패하면 502입니다. 화면은 45초를 기다립니다.
+
 ## PDF 내보내기와 불러오기 (FR-29): 브라우저에서 처리
 
 서버 API가 없습니다. PDF에 담는 형식은 다음과 같고, `Analysis`를 바꾸면 이 형식에 영향이 있습니다.

@@ -44,3 +44,22 @@ export type EvaluateResponse = {
   }[];
   followUp: string | null;
 };
+
+/** 면접 준비의 1분·3분 소개를 만들 때 보내는 설명. 코드는 보내지 않는다. 형식은 docs/specs/api-interview.md */
+type IntroPart = {
+  name: string;
+  tech: string;
+  summary: string;
+  pitch?: string;
+  why?: { choice: string; alternative: string; limit: string } | null;
+};
+
+export type IntroRequest = { project: IntroPart; features: IntroPart[]; role: string };
+
+export type IntroResponse = {
+  oneMinute: string;
+  /** 1분 소개로 시작한다 */
+  threeMinute: string;
+  /** 근거가 없어 본인이 직접 채워야 하는 부분 */
+  toConfirm: string[];
+};
