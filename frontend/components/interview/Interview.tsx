@@ -32,6 +32,8 @@ export function Interview({
   real,
   sourcesFor,
   store,
+  known,
+  onToggle,
 }: {
   active: boolean;
   go: (path: string[]) => void;
@@ -41,6 +43,9 @@ export function Interview({
   sourcesFor: (path: string[]) => Source[];
   /** 질문과 답변을 보관해도 된다고 사용자가 골랐는지 (선택 동의) */
   store: boolean;
+  /** 면접 준비의 "준비됨" 표시. 핵심을 다 짚은 질문은 저절로 켠다 */
+  known?: Set<string>;
+  onToggle?: (id: string) => void;
 }) {
   // [면접 질문] 탭의 질문 전체. 채점 기준이 없는 질문은 시작할 때 만든다
   const items = useMemo(() => allItems(real), [real]);
@@ -300,6 +305,10 @@ export function Interview({
         total: asked.reduce((n, x) => n + x.points.length, 0),
       });
     setNoted(recordInterview(asked, results));
+    asked.forEach((x, i) => {
+      const r = results[i];
+      if (r && r.hit.length && r.hit.every(Boolean) && known && !known.has(x.q.id)) onToggle?.(x.q.id);
+    });
     setPhase("report");
   }
 

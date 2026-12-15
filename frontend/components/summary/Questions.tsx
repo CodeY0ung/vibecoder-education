@@ -159,8 +159,11 @@ function Detail({
 }
 
 export function Questions({
-  nodes, known, go, focus, real = null,
-}: { nodes: Found[]; known: Set<string>; go: (path: string[]) => void; focus: string | null; real?: InterviewItem[] | null }) {
+  nodes, known, onToggle, go, focus, real = null,
+}: {
+  nodes: Found[]; known: Set<string>; onToggle?: (id: string) => void; go: (path: string[]) => void; focus: string | null;
+  real?: InterviewItem[] | null;
+}) {
   const [open, setOpen] = useState<string | null>(null);  // 한 번에 하나만 펼친다
   const groups = grouped(nodes);
   const total = groups.reduce((n, g) => n + g.items.length, 0);
@@ -181,6 +184,7 @@ export function Questions({
       <p className="hint">
         {ready === total && total > 0 ? "모든 질문을 준비했습니다. " : ready > 0 ? `${ready}개 준비됨. ` : ""}
         질문을 누르면 답변과 설명이 펼쳐집니다. 코드는 오른쪽 → 버튼으로 확인하세요.
+        {onToggle && " 답할 수 있게 된 질문은 \"준비됨\"에 체크하세요. 면접관 모드에서 핵심을 다 짚으면 저절로 체크돼요."}
       </p>
       {groups.map((g, gi) => (
         <div key={g.title}>
@@ -209,8 +213,14 @@ export function Questions({
                         {LEVEL_NAMES[level]}
                       </b>
                       <span style={{ flex: 1 }}>{q.q}</span>
-                      <small>{known.has(q.id) ? "준비됨, " : ""}{node.name}</small>
+                      <small>{node.name}</small>
                     </button>
+                    {onToggle && (
+                      <label style={{ flex: "none", display: "flex", alignItems: "center", gap: ".3rem", fontSize: ".82rem", fontWeight: 700, cursor: "pointer", whiteSpace: "nowrap" }}>
+                        <input type="checkbox" checked={known.has(q.id)} onChange={() => onToggle(q.id)} aria-label={`준비됨: ${q.q}`} />
+                        준비됨
+                      </label>
+                    )}
                     <button
                       type="button"
                       onClick={() => go(path)}

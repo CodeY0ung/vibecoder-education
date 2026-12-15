@@ -40,3 +40,10 @@ def test_basic_questions_are_used_when_there_is_nothing_harder():
 
 def test_schema_asks_for_a_level():
     assert "level" in prompts.QUESTION_SCHEMA["properties"]["questions"]["items"]["required"]
+
+
+def test_question_prompt_asks_for_distinct_topics_and_code_names():
+    """이우영 님 회신(12-15): 다른 기능과 겹치는 주제를 피하고, strong에 코드 이름을 넣어 근거가 붙게 한다."""
+    system = prompts.QUESTION_SYSTEM
+    assert "다른 기능" in system and "같은 주제" in system
+    assert "strong에는" in system and "원문 그대로" in system

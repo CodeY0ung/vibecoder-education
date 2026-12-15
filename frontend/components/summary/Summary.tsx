@@ -16,8 +16,13 @@ type Part = (typeof PARTS)[number]["key"];
 let lastPart: Part = "intro";
 
 export function Summary({
-  known, go, canInterview = false, interview = null,
-}: { known: Set<string>; go: (path: string[]) => void; canInterview?: boolean; interview?: InterviewItem[] | null }) {
+  known, onToggle, go, canInterview = false, interview = null,
+}: {
+  known: Set<string>;
+  /** 질문의 "준비됨" 표시를 켜고 끈다 */
+  onToggle?: (id: string) => void;
+  go: (path: string[]) => void; canInterview?: boolean; interview?: InterviewItem[] | null;
+}) {
   const nodes = allNodes();
   const decisions = nodes.filter(({ node }) => node.why);
   const [part, setPart] = useState<Part>(lastPart);
@@ -64,7 +69,7 @@ export function Summary({
 
       {part === "why" && <Decisions decisions={decisions} go={go} ask={ask} />}
 
-      {part === "questions" && <Questions nodes={nodes} known={known} go={go} focus={focus} real={interview} />}
+      {part === "questions" && <Questions nodes={nodes} known={known} onToggle={onToggle} go={go} focus={focus} real={interview} />}
 
       <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", borderTop: "1px solid var(--line)", paddingTop: "1rem" }}>
         {prev ? <button type="button" onClick={() => open(prev.key)}>← 이전: {prev.name}</button> : <span />}
