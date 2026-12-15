@@ -245,7 +245,7 @@ export function App() {
       {interviewing ? null : view === "notes" ? (
         <Notebook go={go} canPractice={canInterview} />
       ) : view === "summary" ? (
-        <Summary known={known} go={go} canInterview={canInterview} />
+        <Summary known={known} go={go} canInterview={canInterview} interview={example ? null : interview} />
       ) : view === "erd" || view === "flow" ? (
         <div className="layout single">
           <main>
