@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { allNodes, project } from "@/lib/mock/data";
+import { Decisions } from "./Decisions";
 import { Intro } from "./Intro";
 
 // 면접 준비는 지도 위쪽 버튼(구조 · ERD · 흐름)과 같은 모양의 버튼으로 한 부분씩 보여 준다
@@ -46,24 +47,7 @@ export function Summary({ known, go }: { known: Set<string>; go: (path: string[]
 
       {part === "intro" && <Intro project={project} />}
 
-      {part === "why" && (
-        <section>
-          <h2>선택 이유</h2>
-          {decisions.map(({ node, path }) => (
-            <div className="decision" key={node.id}>
-              <h3>
-                <button className="link" onClick={() => go(path)}>{node.name}</button>: {node.why!.choice}
-              </h3>
-              <dl>
-                <dt>대안</dt>
-                <dd>{node.why!.alternative}</dd>
-                <dt>한계</dt>
-                <dd>{node.why!.limit}</dd>
-              </dl>
-            </div>
-          ))}
-        </section>
-      )}
+      {part === "why" && <Decisions decisions={decisions} go={go} />}
 
       {part === "questions" && (
         <section>
