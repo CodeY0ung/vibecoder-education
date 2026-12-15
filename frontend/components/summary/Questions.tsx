@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { isExample } from "@/lib/mock/data";
 import { items as exampleItems, judge } from "@/lib/mock/interview";
 import type { MapNode, Question } from "@/lib/types";
+import { FILL_QUESTION } from "../assistant/Assistant";
 import { LEVEL_NAMES } from "../interview/levels";
 
 type Found = { node: MapNode; path: string[] };
@@ -57,6 +58,8 @@ export function steps(text: string): string[] {
   return out;
 }
 
+const same = (s: string) => s.replace(/\s/g, "");
+const arrow = { flex: "none", width: "auto", border: "2px solid var(--ink)", borderRadius: 8, padding: ".15rem .55rem", fontSize: "1rem", fontWeight: 700, background: "var(--paper)", color: "var(--ink)", cursor: "pointer" } as const;
 const cell = (first: boolean) => ({ padding: ".75rem 0", borderTop: first ? undefined : "1px solid var(--line)" }) as const;
 const hintStyle = { display: "block", fontWeight: 400, color: "var(--muted)", fontSize: ".78rem", whiteSpace: "normal", overflowWrap: "anywhere" } as const;
 const chip = { display: "inline-block", border: "1.5px solid var(--ink)", borderRadius: 999, padding: "0 .55rem", margin: "0 .3rem .3rem 0", fontSize: ".82rem", fontWeight: 700 } as const;
@@ -71,7 +74,7 @@ function Row({ title, hint, first = false, children }: { title: string; hint?: s
 }
 
 /** 질문을 펼친 칸. 면접관이 보려는 것 → 짚을 것 → 답하는 순서 → 아쉬운 답 → 나온 곳 → 이어질 질문 */
-function Detail({ q, node }: { q: Question; node: MapNode }) {
+function Detail({ q, node, listed, askLater }: { q: Question; node: MapNode; listed: Set<string>; askLater: (question: string) => void }) {
   const level = levelOf(q);
   const rubric = isExample() ? exampleItems.find((x) => x.q.id === q.id) : undefined;
   const missed = rubric ? rubric.points.filter((_, i) => !judge(rubric, q.weak)[i]).map((p) => p.label) : [];
@@ -112,7 +115,20 @@ function Detail({ q, node }: { q: Question; node: MapNode }) {
       </Row>
       {q.followUp && (
         <Row title="이어서 나올 질문" hint="미리 한 문장으로">
-          <div style={{ borderLeft: "4px solid var(--ink)", background: "var(--soft)", borderRadius: 6, padding: ".4rem .8rem" }}>{q.followUp}</div>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "1rem", borderLeft: "4px solid var(--ink)", background: "var(--soft)", borderRadius: 6, padding: ".4rem .8rem" }}>
+            <span>{q.followUp}</span>
+            {!listed.has(same(q.followUp)) && (
+              <button
+                type="button"
+                onClick={() => askLater(q.followUp!)}
+                title="말로 물어보기로 이어서 묻기"
+                aria-label={`말로 물어보기로 이어서 묻기: ${q.followUp}`}
+                style={arrow}
+              >
+                →
+              </button>
+            )}
+          </div>
         </Row>
       )}
     </dl>
@@ -125,6 +141,8 @@ export function Questions({
   const [open, setOpen] = useState<string | null>(null);  // 한 번에 하나만 펼친다
   const groups = grouped(nodes);
   const total = groups.reduce((n, g) => n + g.items.length, 0);
+  // 이어질 질문이 면접 질문 목록에 없으면 말로 물어보기로 넘긴다
+  const listed = new Set(groups.flatMap((g) => g.items.map(({ q }) => same(q.q))));
   const ready = groups.reduce((n, g) => n + g.items.filter(({ q }) => known.has(q.id)).length, 0);
 
   // [선택 이유]에서 질문을 눌러 넘어오면 그 질문을 펼쳐 둔다
@@ -175,14 +193,20 @@ export function Questions({
                       onClick={() => go(path)}
                       title="분석 화면에서 보기"
                       aria-label={`분석 화면에서 보기: ${node.name}`}
-                      style={{ flex: "none", width: "auto", border: "2px solid var(--ink)", borderRadius: 8, padding: ".15rem .55rem", fontSize: "1rem", fontWeight: 700, background: "var(--paper)", color: "var(--ink)" }}
+                      style={arrow}
                     >
                       →
                     </button>
                   </div>
                   {isOpen && (
                     <div id={`qa-${q.id}`} style={{ background: "var(--paper)", borderRadius: "0 0 8px 8px", padding: ".2rem 1.2rem 1rem" }}>
-                      <Detail q={q} node={node} />
+                      <Detail
+                        q={q} node={node} listed={listed}
+                        askLater={(question) => {
+                          go(path);
+                          window.dispatchEvent(new CustomEvent(FILL_QUESTION, { detail: { question }, cancelable: true }));
+                        }}
+                      />
                     </div>
                   )}
                 </li>
