@@ -16,9 +16,9 @@ class GitHubSource(RepositorySource):
         self._token = token  # 요청 한도를 늘리는 용도. 비공개 저장소는 읽지 않는다.
         self._transport = transport
 
-    def _client(self, token: str | None = None) -> httpx.AsyncClient:
+    def _client(self, token: str | None = None, server_token: bool = True) -> httpx.AsyncClient:
         headers = {"Accept": "application/vnd.github+json", "User-Agent": "repository-analyzer"}
-        if token or self._token:  # 사용자의 토큰이 있으면 그것으로 읽는다
+        if token or (server_token and self._token):  # 사용자의 토큰이 있으면 그것으로 읽는다
             headers["Authorization"] = f"Bearer {token or self._token}"
         return httpx.AsyncClient(
             base_url="https://api.github.com",
@@ -52,8 +52,13 @@ class GitHubSource(RepositorySource):
     async def download(self, repository: Repository, destination: Path, token: str | None = None) -> None:
         received = 0
         try:
-            async with self._client(token) as client:
-                async with client.stream("GET", f"/repos/{repository.owner}/{repository.name}/zipball") as response:
+            async with self._client(token, server_token=False) as client:  # 서버 토큰은 API 확인에만 쓴다
+                # 공개 저장소는 codeload에서 바로 받아 GitHub API 한도(토큰 없으면 시간당 60번)를 아낀다
+                url = (
+                    f"/repos/{repository.owner}/{repository.name}/zipball" if token
+                    else f"https://codeload.github.com/{repository.owner}/{repository.name}/zip/HEAD"
+                )
+                async with client.stream("GET", url) as response:
                     if response.status_code != 200:
                         raise UpstreamFailed(_FAILED)
                     with destination.open("wb") as file:

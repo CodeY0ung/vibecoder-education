@@ -297,6 +297,22 @@ def test_github_check_errors(response, logged_in, expected):
         asyncio.run(source.check(Repository("owner", "repo"), logged_in))
 
 
+def test_public_download_skips_the_api_and_private_uses_the_users_token(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.host, request.url.path, request.headers.get("authorization", "")))
+        return httpx.Response(200, content=b"zip")
+
+    source = GitHubSource(Limits(), token="server-token", transport=httpx.MockTransport(handler))
+    asyncio.run(source.download(Repository("o", "r"), tmp_path / "public.zip"))
+    asyncio.run(source.download(Repository("o", "r"), tmp_path / "private.zip", token="user-token"))
+    assert seen == [
+        ("codeload.github.com", "/o/r/zip/HEAD", ""),
+        ("api.github.com", "/repos/o/r/zipball", "Bearer user-token"),
+    ]
+
+
 def test_github_download_follows_redirect_and_stops_at_limit(tmp_path):
     def handler(request):
         if request.url.host == "api.github.com":

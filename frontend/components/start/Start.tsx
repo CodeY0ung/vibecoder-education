@@ -276,12 +276,12 @@ export function Start({
           <div className="run" role="alert">
             <h2>분석하지 못했어요</h2>
             <p>{failed}</p>
-            {/* 평소 로그인은 비공개 저장소 권한이 없어서, 비공개 저장소는 여기서 권한을 한 번 더 받는다 */}
-            {user && !user.repoAccess && mode === "github" && (
+            {/* 평소 GitHub 로그인은 비공개 저장소 권한이 없어서 여기서 한 번 더 받는다. Google·카카오 계정은 비공개 저장소를 지원하지 않는다 */}
+            {user?.provider === "github" && !user.repoAccess && mode === "github" && (
               <p className="hint">비공개 저장소라면 GitHub에서 저장소 읽기 권한을 한 번 더 허락해야 분석할 수 있어요.</p>
             )}
             <div className="row">
-              {user && !user.repoAccess && mode === "github" && (
+              {user?.provider === "github" && !user.repoAccess && mode === "github" && (
                 <button type="button" className="primary" onClick={connectRepo}>비공개 저장소 연결</button>
               )}
               {/* 손님이 비공개 저장소를 넣으면 서버가 401로 로그인이 필요하다고 알린다 */}
