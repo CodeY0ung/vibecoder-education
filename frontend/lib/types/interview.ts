@@ -54,7 +54,13 @@ type IntroPart = {
   why?: { choice: string; alternative: string; limit: string } | null;
 };
 
-export type IntroRequest = { project: IntroPart; features: IntroPart[]; role: string };
+export type IntroRequest = {
+  project: IntroPart;
+  features: IntroPart[];
+  role: string;
+  /** 어려웠던 문제와 해결 과정. 1000자까지 */
+  story: string;
+};
 
 /** 소개의 문장 하나. 마우스를 올리면 왜 필요한지와 출처를 보여 준다 */
 export type IntroLine = {

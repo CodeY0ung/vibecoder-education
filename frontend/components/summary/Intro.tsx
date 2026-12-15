@@ -6,9 +6,11 @@ import type { IntroLine, IntroRequest, IntroResponse, MapNode } from "@/lib/type
 
 const WAIT_MS = 45000;
 const ROLE_MAX = 300;
+const STORY_MAX = 1000;
 
-// 탭을 오가도 만든 소개가 남도록 프로젝트별로 들고 있는다. 새로고침하면 사라진다
-const saved = new Map<string, { role: string; intro: IntroResponse }>();
+// 탭이나 화면을 오가도 적은 내용과 만든 소개가 남도록 프로젝트별로 들고 있는다. 새로고침하면 사라진다
+type Kept = { role: string; story: string; intro: IntroResponse | null };
+const saved = new Map<string, Kept>();
 
 const part = (n: MapNode) => ({ name: n.name, tech: n.tech, summary: n.summary, pitch: n.pitch, why: n.why ?? null });
 
@@ -23,7 +25,7 @@ const sentences = (s: string) => s.split(/(?<=[.!?。])\s+/).map((x) => x.trim()
 const line = (text: string, purpose: string, sources: string[]): IntroLine => ({ text, purpose, sources, traced: sources.length > 0 });
 
 /** 만들기 전에 보여 줄 예시. LLM을 부르지 않고 분석 결과를 이어 붙여서, 문장마다 출처를 정확히 안다 */
-export function exampleIntro(project: MapNode): IntroResponse {
+export function exampleIntro(project: MapNode, story = ""): IntroResponse {
   const base = project.pitch?.trim() || project.summary;
   const one = sentences(base).map((text, i) =>
     line(
@@ -62,11 +64,22 @@ export function exampleIntro(project: MapNode): IntroResponse {
       rest.push(line(`한계도 있습니다. ${end(f.why.limit)}`, "한계를 먼저 말해 문제를 스스로 알고 있음을 보여 주고, 개선 계획 질문으로 이어지게 합니다.", [`${where} · 한계`]));
     }
   }
-  rest.push(line(
-    "(확인 필요) 가장 어려웠던 문제와 해결 과정은 직접 채워 주세요.",
-    "3분 소개의 핵심인 어려웠던 점과 해결 과정은 분석만으로는 알 수 없어 본인 경험으로 채워야 합니다.",
-    []
-  ));
+  const told = sentences(story.trim());
+  if (told.length > 0) {
+    told.forEach((text, i) => rest.push(line(
+      i === 0 ? `가장 어려웠던 점을 말씀드리면, ${text}` : text,
+      i === 0
+        ? "3분 소개의 핵심입니다. 문제를 어떻게 찾고 풀었는지 보여 줘서 \"가장 어려웠던 점은?\" 질문에 미리 답합니다."
+        : "무엇을 시도했고 결과가 어땠는지 이어 말해, 해결 과정을 스스로 설명할 수 있음을 보여 줍니다.",
+      ["내가 적은 문제·해결"]
+    )));
+  } else {
+    rest.push(line(
+      "(확인 필요) 가장 어려웠던 문제와 해결 과정은 직접 채워 주세요.",
+      "3분 소개의 핵심인 어려웠던 점과 해결 과정은 분석만으로는 알 수 없어 본인 경험으로 채워야 합니다.",
+      []
+    ));
+  }
   return { oneMinute: one, threeMinute: [...one, ...rest], toConfirm: [] };
 }
 
@@ -190,25 +203,29 @@ function Pick({ value, onChange }: { value: Length; onChange: (v: Length) => voi
 }
 
 export function Intro({ project }: { project: MapNode }) {
-  const kept = saved.get(project.id + project.name);
+  const key = project.id + project.name;
+  const kept = saved.get(key);
   const [role, setRole] = useState(kept?.role ?? "");
+  const [story, setStory] = useState(kept?.story ?? "");
   const [intro, setIntro] = useState<IntroResponse | null>(kept?.intro ?? null);
+  const keep = (change: Partial<Kept>) =>
+    saved.set(key, { role, story, intro, ...saved.get(key), ...change });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [length, setLength] = useState<Length>("one");
 
-  const example = exampleIntro(project);
+  const example = exampleIntro(project, story);
 
   async function make() {
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), WAIT_MS);
-    const body: IntroRequest = { project: part(project), features: (project.children ?? []).map(part), role: role.trim() };
+    const body: IntroRequest = { project: part(project), features: (project.children ?? []).map(part), role: role.trim(), story: story.trim() };
     setBusy(true);
     setError("");
     try {
       const made = await api<IntroResponse>("/api/interview/intro", { method: "POST", body: JSON.stringify(body), signal: stop.signal });
       setIntro(made);
-      saved.set(project.id + project.name, { role, intro: made });
+      keep({ intro: made });
     } catch (e) {
       setError(
         stop.signal.aborted
@@ -244,17 +261,32 @@ export function Intro({ project }: { project: MapNode }) {
         rows={2}
         maxLength={ROLE_MAX}
         value={role}
-        onChange={(e) => setRole(e.target.value)}
+        onChange={(e) => { setRole(e.target.value); keep({ role: e.target.value }); }}
         placeholder="예: 혼자 만들었고 화면과 서버를 모두 맡았습니다. 코드만으로는 알 수 없어서 직접 적어 주세요."
         style={{ width: "100%", font: "inherit", padding: ".6rem .8rem", borderRadius: 8 }}
       />
+      <label htmlFor="intro-story" style={{ ...gap, display: "block", fontWeight: 700 }}>어려웠던 문제와 해결 과정</label>
+      <p id="intro-story-help" style={{ ...muted, marginBottom: ".3rem" }}>
+        3분 소개의 핵심입니다. 무엇이 문제였고, 무엇을 했고, 결과가 어땠는지 적어 주세요. 비워 두면 &ldquo;(확인 필요)&rdquo;로 남깁니다.
+      </p>
+      <textarea
+        id="intro-story"
+        rows={4}
+        maxLength={STORY_MAX}
+        value={story}
+        aria-describedby="intro-story-help"
+        onChange={(e) => { setStory(e.target.value); keep({ story: e.target.value }); }}
+        placeholder="예: 정원이 한 자리 남았을 때 두 명이 동시에 참여하면 둘 다 들어가는 문제가 있었습니다. 정원 확인과 저장을 한 트랜잭션으로 묶어 한 명만 성공하게 했습니다."
+        style={{ width: "100%", font: "inherit", padding: ".6rem .8rem", borderRadius: 8 }}
+      />
+      <p style={{ ...muted, textAlign: "right", fontSize: ".8rem" }}>{story.length} / {STORY_MAX}</p>
       <div className="actions" style={{ marginTop: ".6rem" }}>
         <button className="primary" disabled={busy} onClick={make}>
           {busy ? "소개를 만드는 중" : intro ? "다시 만들기" : "1분·3분 소개 만들기"}
         </button>
       </div>
       <p style={muted}>
-        코드는 보내지 않고 분석 결과의 설명과 적은 역할만 보냅니다. 서버는 저장하지 않습니다. 분석에 없는 내용은 &ldquo;(확인 필요)&rdquo;로 남깁니다.
+        코드는 보내지 않고 분석 결과의 설명과 적은 역할, 문제와 해결 과정만 보냅니다. 서버는 저장하지 않습니다. 분석에 없는 내용은 &ldquo;(확인 필요)&rdquo;로 남깁니다.
       </p>
       {error && <p className="error" role="alert">{error}</p>}
 

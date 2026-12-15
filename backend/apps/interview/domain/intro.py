@@ -11,11 +11,13 @@ from apps.interview.domain.evaluation import TooLarge
 
 MAX_FEATURES = 10
 MAX_ROLE_CHARS = 300
+MAX_STORY_CHARS = 1000  # 어려웠던 문제와 해결 과정
 MAX_INPUT_CHARS = 12_000  # 보낸 설명 전체
 MAX_CONFIRM = 8
 MAX_LINES = 12  # 1분 소개, 뒷부분 각각
 WHOLE = "전체"  # 모델이 프로젝트 전체를 출처로 적을 때 쓰는 이름
 ROLE = "역할"  # 사용자가 적은 역할을 출처로 적을 때 쓰는 이름
+STORY = "문제"  # 사용자가 적은 어려웠던 문제와 해결 과정을 출처로 적을 때 쓰는 이름
 
 
 @dataclass(frozen=True)
@@ -57,19 +59,23 @@ class Intro:
     to_confirm: tuple[str, ...]  # 근거가 없어 사용자가 직접 채워야 하는 부분
 
 
-def check_size(project: Part, features: Sequence[Part], role: str) -> None:
+def check_size(project: Part, features: Sequence[Part], role: str, story: str = "") -> None:
     if len(features) > MAX_FEATURES:
         raise TooLarge("기능이 너무 많습니다.")
     if len(role) > MAX_ROLE_CHARS:
         raise TooLarge(f"역할은 {MAX_ROLE_CHARS}자까지 적을 수 있습니다.")
-    if project.chars() + sum(f.chars() for f in features) + len(role) > MAX_INPUT_CHARS:
+    if len(story) > MAX_STORY_CHARS:
+        raise TooLarge(f"문제와 해결 과정은 {MAX_STORY_CHARS}자까지 적을 수 있습니다.")
+    if project.chars() + sum(f.chars() for f in features) + len(role) + len(story) > MAX_INPUT_CHARS:
         raise TooLarge("보낸 설명이 너무 깁니다.")
 
 
 def _label(name: str, project: str) -> str:
     if name == WHOLE or name == project:
         return "프로젝트 전체"
-    return "내가 적은 역할" if name == ROLE else f'기능 "{name}"'
+    if name == ROLE:
+        return "내가 적은 역할"
+    return "내가 적은 문제·해결" if name == STORY else f'기능 "{name}"'
 
 
 def _lines(raw: list[dict[str, Any]], known: set[str], project: str) -> tuple[Line, ...]:
@@ -88,7 +94,7 @@ def _lines(raw: list[dict[str, Any]], known: set[str], project: str) -> tuple[Li
 
 def intro(raw: dict[str, Any], project: Part, features: Sequence[Part]) -> Intro:
     """모델의 결과를 받아 3분 소개를 잇는다. 형식이 다르거나 비어 있으면 ValueError."""
-    known = {WHOLE, ROLE, project.name, *(f.name for f in features)}
+    known = {WHOLE, ROLE, STORY, project.name, *(f.name for f in features)}
     one = _lines(raw["oneMinute"], known, project.name)
     rest = _lines(raw["rest"], known, project.name)
     confirm = tuple(dict.fromkeys(c.strip() for c in raw["toConfirm"] if c.strip()))[:MAX_CONFIRM]

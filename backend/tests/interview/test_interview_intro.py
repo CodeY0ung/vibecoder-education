@@ -102,3 +102,22 @@ def test_too_many_requests_get_429(post):
     service._rate = rules.RateLimit(limit=1)
     assert post(REPLY, service=service)[0].status_code == 200
     assert post(REPLY, service=service)[0].status_code == 429
+
+
+def test_story_is_sent_and_can_be_a_source(post):
+    story = "동시에 두 명이 들어오는 문제를 트랜잭션으로 막았습니다."
+    reply = {**REPLY, "rest": [line(story, "어려웠던 점에 미리 답합니다.", ["문제"])]}
+    response, judge = post(reply, {**BODY, "story": story})
+    assert f"## 문제와 해결\n{story}" in judge.prompts[0]
+    last = response.json()["threeMinute"][-1]
+    assert (last["sources"], last["traced"]) == (["내가 적은 문제·해결"], True)
+
+
+def test_empty_story_is_marked_for_the_model(post):
+    _, judge = post(REPLY)
+    assert "## 문제와 해결\n(비어 있음)" in judge.prompts[0]
+
+
+def test_too_long_story_is_rejected_without_calling_the_model(post):
+    response, judge = post(REPLY, {**BODY, "story": "가" * 1001})
+    assert response.status_code == 413 and judge.prompts == []

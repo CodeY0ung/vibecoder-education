@@ -19,19 +19,21 @@ SYSTEM = (
     "3. 기술 이름만 늘어놓지 않고, 왜 그 기술을 골랐는지 함께 말한다. 분석 결과의 '선택'과 '대안'을 쓴다.\n"
     "4. 비개발자 면접관도 이해할 수 있게 쉬운 말로 쓴다. 파일명과 함수명은 쓰지 않는다.\n"
     "5. 본인 역할은 '역할'에 적힌 것만 쓴다. 비어 있으면 역할 자리에 '(확인 필요)'를 쓴다.\n"
+    "6. 어려웠던 문제와 해결 과정은 '문제와 해결'에 적힌 것만 쓴다. 적힌 것 밖의 수치, 성과, 시도는 보태지 않는다. "
+    "비어 있으면 그 자리에 '(확인 필요)'를 쓴다.\n"
     "[oneMinute] 1분 소개, 공백 포함 약 300자\n"
     "- 순서: 한 줄 요약 → 만든 이유 → 핵심 기술과 선택 이유 → 결과.\n"
-    "- 마지막 문장은 면접관이 더 물어볼 만한 지점으로 끝낸다.\n"
+    "- 마지막 문장은 면접관이 더 물어볼 만한 지점으로 끝낸다. '문제와 해결'이 있으면 그 문제를 한 문장으로 짧게 언급한다.\n"
     "[rest] 3분 소개에서 1분 소개 다음에 이어 말할 부분, 공백 포함 약 600자\n"
     "- 1분 소개를 되풀이하지 않는다. 1분 소개 바로 뒤에 붙여 읽어도 자연스럽게 이어지게 쓴다.\n"
-    "- 순서: 전체 구조 → 가장 어려웠던 문제와 해결 과정 → 한계와 개선 계획. 어려웠던 문제는 분석 결과의 한계와 주의할 점에서 고른다.\n"
+    "- 순서: 전체 구조 → 가장 어려웠던 문제와 해결 과정 → 한계와 개선 계획. 어려웠던 문제와 해결 과정은 '문제와 해결'을 풀어 쓰고, 한계는 분석 결과의 한계에서 고른다.\n"
     "[toConfirm] 근거가 없어 본인이 직접 채워야 하는 부분. 없으면 빈 배열.\n"
     "[문장 나누기] oneMinute와 rest는 문장 하나씩 나눈 배열이다. 문장마다 다음을 적는다.\n"
     "- text: 문장 하나.\n"
     "- purpose: 면접에서 이 문장이 왜 필요한지 한 문장. 예: '기술 이름만이 아니라 고른 이유를 보여 줘서 "
     "\"왜 그 기술을 썼나요\" 질문에 미리 답합니다.'\n"
     f"- from: 이 문장의 근거가 된 자료 이름. 기능 이름을 그대로 쓰고, 프로젝트 전체는 '{made.WHOLE}', "
-    f"사용자가 적은 역할은 '{made.ROLE}'로 쓴다. 근거가 없는 '(확인 필요)' 문장은 빈 배열."
+    f"사용자가 적은 역할은 '{made.ROLE}', 사용자가 적은 문제와 해결은 '{made.STORY}'로 쓴다. 근거가 없는 '(확인 필요)' 문장은 빈 배열."
 )
 _TEXT = {"type": "string"}
 _LINES = {
@@ -62,13 +64,16 @@ class IntroService:
         self._clock = clock
         self._rate = rules.RateLimit(limit=20)  # 소개는 판정보다 길고 자주 만들 일이 없다
 
-    async def make(self, project: Part, features: Sequence[Part], role: str, client: str) -> Intro:
-        made.check_size(project, features, role)
+    async def make(
+        self, project: Part, features: Sequence[Part], role: str, client: str, story: str = "",
+    ) -> Intro:
+        made.check_size(project, features, role, story)
         self._rate.take(client, self._clock())
         listed = "\n\n".join(f"### 기능: {f.name}\n{_describe(f)}" for f in features) or "(없음)"
         prompt = (
             f"## 프로젝트 분석 결과\n### 전체: {project.name}\n{_describe(project)}\n\n{listed}\n\n"
-            f"## 역할\n{role.strip() or '(비어 있음)'}"
+            f"## 역할\n{role.strip() or '(비어 있음)'}\n\n"
+            f"## 문제와 해결\n{story.strip() or '(비어 있음)'}"
         )
         raw: dict[str, Any] = await self._judge.ask(SYSTEM, prompt, SCHEMA)
         try:

@@ -113,6 +113,7 @@ class IntroRequest(ApiModel):
     project: PartSchema
     features: list[PartSchema]
     role: str = ""
+    story: str = ""  # 어려웠던 문제와 해결 과정
 
 
 class IntroLineSchema(_Out):
@@ -137,7 +138,7 @@ async def make_intro(
     try:
         result = await service.make(
             body.project.part(), [f.part() for f in body.features], body.role,
-            client=request.client.host if request.client else "unknown",
+            client=request.client.host if request.client else "unknown", story=body.story,
         )
     except rules.EvaluationError as error:
         metrics.record("intro", ok=False, reason=type(error).__name__)
