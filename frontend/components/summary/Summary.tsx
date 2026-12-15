@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { allNodes, project } from "@/lib/mock/data";
 import { Decisions } from "./Decisions";
 import { Intro } from "./Intro";
@@ -25,6 +25,19 @@ export function Summary({ known, go }: { known: Set<string>; go: (path: string[]
     setPart(next);
     window.scrollTo({ top: 0 });
   };
+  // [선택 이유]의 "이어서 나올 수 있는 질문"을 누르면 [면접 질문]에서 그 질문을 가운데로 보여 주고 잠깐 표시한다
+  const [focus, setFocus] = useState<string | null>(null);
+  const ask = (id: string) => {
+    lastPart = "questions";
+    setPart("questions");
+    setFocus(id);
+  };
+  useEffect(() => {
+    if (!focus || part !== "questions") return;
+    document.getElementById(`q-${focus}`)?.scrollIntoView({ block: "center" });
+    const timer = setTimeout(() => setFocus(null), 2500);
+    return () => clearTimeout(timer);
+  }, [focus, part]);
   const prev = PARTS[at - 1];
   const next = PARTS[at + 1];
 
@@ -47,7 +60,7 @@ export function Summary({ known, go }: { known: Set<string>; go: (path: string[]
 
       {part === "intro" && <Intro project={project} />}
 
-      {part === "why" && <Decisions decisions={decisions} go={go} />}
+      {part === "why" && <Decisions decisions={decisions} go={go} ask={ask} />}
 
       {part === "questions" && (
         <section>
@@ -59,8 +72,13 @@ export function Summary({ known, go }: { known: Set<string>; go: (path: string[]
           </p>
           <ul className="todo">
             {questions.map(({ q, path, where }) => (
-              <li key={q.id} data-ready={known.has(q.id)}>
-                <button type="button" onClick={() => go(path)}>
+              <li
+                key={q.id}
+                id={`q-${q.id}`}
+                data-ready={known.has(q.id)}
+                style={focus === q.id ? { outline: "3px solid var(--mark-line)", borderRadius: 8, transition: "outline-color .3s" } : undefined}
+              >
+                <button type="button" onClick={() => go(path)} style={focus === q.id ? { background: "var(--mark-soft)" } : undefined}>
                   <span>{q.q}</span>
                   <small>{known.has(q.id) ? "준비됨, " : ""}{where}</small>
                 </button>
