@@ -188,6 +188,20 @@ def test_one_rejected_step_leaves_the_feature_and_its_questions_as_guesses(tmp_p
     assert rules.violations(root, _) == []
 
 
+def test_report_counts_why_each_step_was_not_proven(tmp_path):
+    client = FakeLlm()
+    client.rejected = {"s2"}
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    report = []
+    asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo", report=report))
+    assert sorted((step, verdict) for _, step, verdict in report) == [
+        ("s1", "proven"), ("s2", "rejected"), ("s3", "proven"),
+    ]
+
+
 def test_explanation_naming_code_that_does_not_exist_is_not_sent_for_judging(tmp_path):
     def invented(prompt):
         answer = trace_answer(prompt)
@@ -366,7 +380,9 @@ def test_long_code_is_cut_to_eighty_lines(start, end, noted, expected):
 
 
 def test_code_names_are_found_in_spoken_text():
-    assert rules.code_names("useAuth.ts의 loginMutation이 access_token을 login()에 넘깁니다") != ()
+    assert rules.code_names("useAuth.ts의 loginMutation이 access_token을 login()에 넘깁니다") == (
+        "useAuth.ts", "loginMutation", "access_token", "login()",
+    )
     assert rules.code_names("DB에서 계정을 찾고 JWT 토큰을 만들어 PostgreSQL에 저장합니다.") == ()
 
 

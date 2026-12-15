@@ -214,7 +214,8 @@ def shown_range(start: int, end: int, notes: Sequence[Note]) -> tuple[int, int]:
 
 _CODE_NAME = re.compile(
     r"\b[\w-]+\.(?:py|tsx?|jsx?|java|kt|go|rb|php|rs|cs|vue|svelte)\b"  # 파일명
-    r"|\b[a-z]+(?:_[a-z0-9]+)+\b|\b[a-z]{2,}[A-Z]\w*\b|\b\w+\(\)"  # snake_case, camelCase, 호출
+    r"|\b[a-z]+(?:_[a-z0-9]+)+\b|\b[a-z]{2,}[A-Z]\w*\b|\b\w+\(\)",  # snake_case, camelCase, 호출
+    re.ASCII,  # 한글 조사는 이름이 아니다. 'onSubmit으로'에서 onSubmit만 읽는다
 )
 
 

@@ -5,6 +5,7 @@ LLM은 코드 조각 번호와 줄을 고르고 글을 쓴다. 코드 원문, id
 import asyncio
 import logging
 import re
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
@@ -33,6 +34,15 @@ SUPPLEMENT_BELOW = 8  # 코드 조각이 이보다 적을 때만 보완한다
 _UNUSABLE = "AI가 지도를 만들지 못했습니다. 잠시 후 다시 시도해 주세요."
 _KINDS = {"receive": "받음", "change": "처리", "send": "넘김"}
 
+# 단계의 근거 판정. 확인되지 않은 이유를 나눠 세어야 무엇을 고칠지 안다
+PROVEN = "proven"
+NAME_MISSING = "name_missing"  # 설명에 나온 코드 이름이 보낸 파일에 없음
+REJECTED = "rejected"  # 판정 LLM이 코드로 뒷받침되지 않는다고 함
+UNJUDGED = "unjudged"  # 판정 LLM이 그 단계를 빠뜨림
+VERIFY_FAILED = "verify_failed"  # 판정 호출이 실패함
+FEATURE_FAILED = "feature_failed"  # 기능 하나의 추적이 통째로 실패함
+VERDICTS = (PROVEN, NAME_MISSING, REJECTED, UNJUDGED, VERIFY_FAILED, FEATURE_FAILED)
+
 Parsed = TypeVar("Parsed")
 
 
@@ -48,8 +58,11 @@ class MapBuilder:
         self._gateway = gateway
 
     async def build(
-        self, folder: Path, outline: Outline, name: str, on_step: Callable[[int], None] = lambda _: None
+        self, folder: Path, outline: Outline, name: str, on_step: Callable[[int], None] = lambda _: None,
+        report: list[tuple[str, str, str]] | None = None,
     ) -> tuple[rules.MapNode, tuple[rules.InterviewItem, ...]]:
+        """report를 주면 (기능 id, 단계 id, 판정)을 담는다. 판정은 VERDICTS 중 하나다."""
+        report = [] if report is None else report
         texts = {item.path: (folder / item.path).read_text(encoding="utf-8") for item in outline.files}
         outline = await self._supplement(outline, texts)
         found = snippets.build_units(outline, texts)
@@ -64,7 +77,12 @@ class MapBuilder:
         blueprint = asyncio.create_task(self._architecture(context))
         try:
             share = rules.question_share(len(features))
-            traced = await asyncio.gather(*(self._feature(f, outline, found, links, texts, share) for f in features))
+            traced = await asyncio.gather(
+                *(self._feature(f, outline, found, links, texts, share, report) for f in features)
+            )
+            counts = Counter(verdict for _, _, verdict in report)
+            # 숫자만 남긴다. 코드와 설명은 남기지 않는다
+            logger.info("map quality %s", " ".join(f"{v}={counts[v]}" for v in VERDICTS))
             built = [node for node, _ in (t for t in traced if t is not None)]
             items = [item for _, item in (t for t in traced if t is not None)]
             if not built:
@@ -193,7 +211,7 @@ class MapBuilder:
 
     async def _feature(
         self, feature: _Feature, outline: Outline, found: tuple[Candidate, ...], links: tuple[Link, ...],
-        texts: Mapping[str, str], share: int,
+        texts: Mapping[str, str], share: int, report: list[tuple[str, str, str]],
     ) -> tuple[rules.MapNode, rules.InterviewItem] | None:
         bundle = neighbourhood(feature.starts, outline, found, links, texts, TRACE_CHARS)
         inside = {c.id for c in bundle}
@@ -219,11 +237,13 @@ class MapBuilder:
             )
             about = f"기능 이름: {feature.name}\n\n## 코드에서 확인한 단계\n{described}"
             # 설명과 질문은 같은 단계 목록만 보므로 함께 부른다
-            talk, (questions, items), proven = await asyncio.gather(
+            talk, (questions, items), verdicts = await asyncio.gather(
                 self._talk("explain", prompts.FEATURE_SYSTEM, about),
                 self._questions(feature.id, (feature.id,), about, share, 1, ()),
                 self._verify(children, "\n".join(texts[path] for path in {c.path for c in bundle})),
             )
+            report.extend((feature.id, step, verdict) for step, verdict in verdicts.items())
+            proven = {step for step, verdict in verdicts.items() if verdict == PROVEN}
             children = tuple(
                 replace(c, evidence=(_evidence(c),), inferred=False) if c.id in proven else c for c in children
             )
@@ -233,6 +253,7 @@ class MapBuilder:
                 questions = tuple(replace(q, evidence=grounds, inferred=False) for q in questions)
         except LlmFailed as error:  # 한 기능이 실패해도 나머지 지도는 만든다
             logger.warning("feature failed: %s", error)  # 우리가 만든 안내 문장이라 코드가 섞이지 않는다
+            report.append((feature.id, "", FEATURE_FAILED))
             return None
         return rules.MapNode(
             id=feature.id, name=feature.name, tech=talk["tech"], summary=talk["summary"],
@@ -241,14 +262,17 @@ class MapBuilder:
             questions=questions, evidence=questions[0].evidence, inferred=questions[0].inferred,
         ), items[0]
 
-    async def _verify(self, steps: tuple[rules.MapNode, ...], corpus: str) -> set[str]:
-        """근거가 확인된 단계의 id. 설명에 나온 이름이 코드에 있고(코드로 검사), 인용한 코드가 설명을 뒷받침해야 한다."""
-        named = [
-            step for step in steps
-            if all(name.removesuffix("()") in corpus for name in rules.code_names(step.summary))
-        ]
+    async def _verify(self, steps: tuple[rules.MapNode, ...], corpus: str) -> dict[str, str]:
+        """단계 id -> 판정. 설명에 나온 이름이 코드에 있고(코드로 검사), 인용한 코드가 설명을 뒷받침해야 PROVEN이다."""
+        verdicts: dict[str, str] = {}
+        named = []
+        for step in steps:
+            if step.code and all(name.removesuffix("()") in corpus for name in rules.code_names(step.summary)):
+                named.append(step)
+            else:
+                verdicts[step.id] = NAME_MISSING
         if not named:
-            return set()
+            return verdicts
         prompt = "\n\n".join(
             f"### {step.id}\n설명: {step.summary}\n코드 ({step.code.path}):\n"
             + snippets.numbered(step.code.source, 1, rules.MAX_CODE_LINES)
@@ -261,8 +285,10 @@ class MapBuilder:
             judged = {r["id"]: r["supported"] is True for r in reply.data["results"]}
         except (LlmFailed, KeyError, TypeError):  # 판정하지 못하면 모두 추정으로 둔다
             logger.warning("verify failed")
-            return set()
-        return {step.id for step in named if judged.get(step.id)}
+            return verdicts | {step.id: VERIFY_FAILED for step in named}
+        return verdicts | {
+            step.id: PROVEN if judged.get(step.id) else REJECTED if step.id in judged else UNJUDGED for step in named
+        }
 
     async def _questions(
         self, node: str, path: tuple[str, ...], about: str, count: int, picks: int, made: tuple[str, ...]
