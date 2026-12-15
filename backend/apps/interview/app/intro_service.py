@@ -25,12 +25,25 @@ SYSTEM = (
     "[rest] 3분 소개에서 1분 소개 다음에 이어 말할 부분, 공백 포함 약 600자\n"
     "- 1분 소개를 되풀이하지 않는다. 1분 소개 바로 뒤에 붙여 읽어도 자연스럽게 이어지게 쓴다.\n"
     "- 순서: 전체 구조 → 가장 어려웠던 문제와 해결 과정 → 한계와 개선 계획. 어려웠던 문제는 분석 결과의 한계와 주의할 점에서 고른다.\n"
-    "[toConfirm] 근거가 없어 본인이 직접 채워야 하는 부분. 없으면 빈 배열."
+    "[toConfirm] 근거가 없어 본인이 직접 채워야 하는 부분. 없으면 빈 배열.\n"
+    "[문장 나누기] oneMinute와 rest는 문장 하나씩 나눈 배열이다. 문장마다 다음을 적는다.\n"
+    "- text: 문장 하나.\n"
+    "- purpose: 면접에서 이 문장이 왜 필요한지 한 문장. 예: '기술 이름만이 아니라 고른 이유를 보여 줘서 "
+    "\"왜 그 기술을 썼나요\" 질문에 미리 답합니다.'\n"
+    f"- from: 이 문장의 근거가 된 자료 이름. 기능 이름을 그대로 쓰고, 프로젝트 전체는 '{made.WHOLE}', "
+    f"사용자가 적은 역할은 '{made.ROLE}'로 쓴다. 근거가 없는 '(확인 필요)' 문장은 빈 배열."
 )
 _TEXT = {"type": "string"}
+_LINES = {
+    "type": "array",
+    "items": {
+        "type": "object", "additionalProperties": False, "required": ["text", "purpose", "from"],
+        "properties": {"text": _TEXT, "purpose": _TEXT, "from": {"type": "array", "items": _TEXT}},
+    },
+}
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["oneMinute", "rest", "toConfirm"],
-    "properties": {"oneMinute": _TEXT, "rest": _TEXT, "toConfirm": {"type": "array", "items": _TEXT}},
+    "properties": {"oneMinute": _LINES, "rest": _LINES, "toConfirm": {"type": "array", "items": _TEXT}},
 }
 
 
@@ -59,6 +72,6 @@ class IntroService:
         )
         raw: dict[str, Any] = await self._judge.ask(SYSTEM, prompt, SCHEMA)
         try:
-            return made.intro(raw)
+            return made.intro(raw, project, features)
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             raise rules.JudgeFailed("AI가 만든 소개를 읽지 못했습니다. 다시 시도해 주세요.") from error

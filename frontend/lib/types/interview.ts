@@ -56,10 +56,21 @@ type IntroPart = {
 
 export type IntroRequest = { project: IntroPart; features: IntroPart[]; role: string };
 
+/** 소개의 문장 하나. 마우스를 올리면 왜 필요한지와 출처를 보여 준다 */
+export type IntroLine = {
+  text: string;
+  /** 면접에서 이 문장이 왜 필요한지 */
+  purpose: string;
+  /** 화면에 보일 출처. 예: 프로젝트 전체, 기능 "모임 참여", 내가 적은 역할 */
+  sources: string[];
+  /** 출처가 모두 보낸 자료에 있고 하나 이상인지 */
+  traced: boolean;
+};
+
 export type IntroResponse = {
-  oneMinute: string;
+  oneMinute: IntroLine[];
   /** 1분 소개로 시작한다 */
-  threeMinute: string;
+  threeMinute: IntroLine[];
   /** 근거가 없어 본인이 직접 채워야 하는 부분 */
   toConfirm: string[];
 };

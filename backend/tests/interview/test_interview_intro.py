@@ -14,8 +14,18 @@ BODY = {
     "features": [{"name": "모임 참여", "tech": "Prisma", "summary": "정원을 확인하고 참여합니다.", "why": WHY}],
     "role": "혼자 만들었습니다.",
 }
-REPLY = {"oneMinute": " 스터디 모집 서비스 모여봐입니다. ", "rest": "구조는 화면과 서버로 나뉩니다.",
-         "toConfirm": ["만든 이유", " ", "만든 이유", "사용자 수"]}
+def line(text, purpose="첫인상을 정합니다.", sources=("전체",)):
+    return {"text": text, "purpose": purpose, "from": list(sources)}
+
+
+REPLY = {
+    "oneMinute": [line(" 스터디 모집 서비스 모여봐입니다. "), line("혼자 만들었습니다.", sources=["역할"])],
+    "rest": [line("정원 확인과 저장을 한 묶음으로 처리했습니다.", "기술 선택 이유를 보여 줍니다.", ["모임 참여", "모임 참여"]),
+             line("사용자 수는 (확인 필요)입니다.", "성과를 묻는 질문에 대비합니다.", []),
+             line("결제도 붙였습니다.", "지어낸 출처", ["결제"]),
+             line("  ")],
+    "toConfirm": ["만든 이유", " ", "만든 이유", "사용자 수"],
+}
 
 
 class FakeJudge(Judge):
@@ -46,12 +56,24 @@ def test_three_minute_intro_starts_with_the_one_minute_intro(post):
     response, judge = post(REPLY)
     assert response.status_code == 200
     data = response.json()
-    assert data["oneMinute"] == "스터디 모집 서비스 모여봐입니다."
-    assert data["threeMinute"] == "스터디 모집 서비스 모여봐입니다.\n\n구조는 화면과 서버로 나뉩니다."
+    assert [x["text"] for x in data["oneMinute"]] == ["스터디 모집 서비스 모여봐입니다.", "혼자 만들었습니다."]
+    assert data["threeMinute"][:2] == data["oneMinute"]
+    assert [x["text"] for x in data["threeMinute"][2:]] == [
+        "정원 확인과 저장을 한 묶음으로 처리했습니다.", "사용자 수는 (확인 필요)입니다.", "결제도 붙였습니다."]  # 빈 문장은 뺀다
     assert data["toConfirm"] == ["만든 이유", "사용자 수"]  # 빈 줄과 겹치는 줄은 뺀다
     # 코드가 아니라 설명과 역할만 보낸다
     prompt = judge.prompts[0]
     assert "선택: 정원 확인과 저장을 한 묶음으로 처리합니다." in prompt and "혼자 만들었습니다." in prompt
+
+
+def test_each_line_says_why_it_is_needed_and_where_it_came_from(post):
+    lines = post(REPLY)[0].json()["threeMinute"]
+    assert lines[0] == {"text": "스터디 모집 서비스 모여봐입니다.", "purpose": "첫인상을 정합니다.",
+                        "sources": ["프로젝트 전체"], "traced": True}
+    assert (lines[1]["sources"], lines[1]["traced"]) == (["내가 적은 역할"], True)
+    assert (lines[2]["sources"], lines[2]["traced"]) == (['기능 "모임 참여"'], True)  # 겹친 출처는 한 번
+    assert (lines[3]["sources"], lines[3]["traced"]) == ([], False)  # 근거 없음
+    assert (lines[4]["sources"], lines[4]["traced"]) == ([], False)  # 보내지 않은 기능은 출처로 인정하지 않음
 
 
 def test_empty_role_is_marked_for_the_model(post):
@@ -60,8 +82,9 @@ def test_empty_role_is_marked_for_the_model(post):
 
 
 @pytest.mark.parametrize("reply", [
-    {"oneMinute": "", "rest": "뒤", "toConfirm": []},
-    {"oneMinute": "앞"},
+    {"oneMinute": [line(" ")], "rest": [line("뒤")], "toConfirm": []},
+    {"oneMinute": [line("앞")]},
+    {"oneMinute": "앞", "rest": "뒤", "toConfirm": []},
     rules.JudgeFailed("AI 응답이 시간 안에 오지 않았습니다."),
 ])
 def test_unusable_intro_is_a_502(post, reply):

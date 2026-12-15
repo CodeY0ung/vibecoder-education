@@ -14,4 +14,4 @@ def get_evaluate_service() -> EvaluateService:
 @lru_cache(maxsize=1)
 def get_intro_service() -> IntroService:
     # 소개는 판정보다 길어서 시간과 출력 한도를 넉넉히 둔다
-    return IntroService(CoreJudge(build_llm(), seconds=40.0, label="intro", max_tokens=6_000))
+    return IntroService(CoreJudge(build_llm(), seconds=40.0, label="intro", max_tokens=8_000))
