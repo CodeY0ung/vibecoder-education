@@ -8,7 +8,7 @@
 
 | 메서드와 경로 | 내용 |
 | --- | --- |
-| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 로그인한 상태에서 `github`을 부르면 지금 계정에 GitHub을 연결 |
+| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 로그인한 상태에서 `github`을 부르면 지금 계정에 GitHub을 연결. GitHub은 평소 `read:user`만 받고, `?repo=1`이면 비공개 저장소를 읽는 `repo` 권한도 받음 |
 | `GET /api/auth/{provider}/callback` | 처음이면 가입(FR-26), 세션 쿠키를 심고 `FRONTEND_BASE_URL`로 이동. 실패하면 `?loginError=1`을 붙임 |
 | `POST /api/auth/logout` | 204 |
 | `GET /api/me` | 200 `Me`, 로그인하지 않았으면 401 |
@@ -19,7 +19,7 @@ type Me = {
   id: string;
   name: string;
   provider: "github" | "google" | "kakao";
-  /** 비공개 저장소를 읽을 수 있는 GitHub 연결이 있는지 */
+  /** 비공개 저장소를 읽을 수 있는 GitHub 연결이 있는지. GitHub가 실제로 `repo` 권한을 준 경우만 true */
   githubRepoAccess: boolean;
   /** 관리자 페이지를 볼 수 있는지. 서버의 `ADMIN_USERS`에 `id`가 있으면 true */
   admin: boolean;

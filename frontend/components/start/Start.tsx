@@ -5,6 +5,7 @@ import { replayTour } from "../tour/Tour";
 import type { User } from "../account/Login";
 import { parseResult, type Result } from "@/lib/loadResult";
 import { track } from "@/lib/track";
+import { API_BASE } from "@/lib/api";
 import { cancelAnalysis, submitProject, waitForMap, type Project } from "@/lib/analysis";
 import { keep, zipFolder } from "@/lib/zipFolder";
 import type { MapNode } from "@/lib/types";
@@ -95,6 +96,12 @@ export function Start({
     const data = await zipFolder(picked!.files!);
     if (data.size > ZIP_LIMIT) throw new Error(`폴더를 압축해도 ${mb(data.size)}예요. 30MB 이하가 되도록 필요 없는 파일을 빼 주세요.`);
     return { kind: "zip", name: picked!.name + ".zip", data };
+  }
+
+  // 연결하고 돌아오면 입력한 주소가 다시 채워진다
+  function connectRepo() {
+    sessionStorage.setItem(DRAFT_KEY, url.trim());
+    window.location.href = `${API_BASE}/api/auth/github/login?repo=1`;
   }
 
   async function analyze() {
@@ -247,7 +254,14 @@ export function Start({
           <div className="run" role="alert">
             <h2>분석하지 못했어요</h2>
             <p>{failed}</p>
+            {/* 평소 로그인은 비공개 저장소 권한이 없어서, 비공개 저장소는 여기서 권한을 한 번 더 받는다 */}
+            {user && !user.repoAccess && mode === "github" && (
+              <p className="hint">비공개 저장소라면 GitHub에서 저장소 읽기 권한을 한 번 더 허락해야 분석할 수 있어요.</p>
+            )}
             <div className="row">
+              {user && !user.repoAccess && mode === "github" && (
+                <button type="button" className="primary" onClick={connectRepo}>비공개 저장소 연결</button>
+              )}
               <button type="button" className="primary" onClick={() => void analyze()}>다시 시도</button>
               <button type="button" className="link" onClick={() => setFailed("")}>다른 프로젝트 넣기</button>
             </div>

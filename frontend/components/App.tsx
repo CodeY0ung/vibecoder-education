@@ -94,7 +94,7 @@ export function App() {
     // 세션 쿠키가 있으면 로그인된 상태다. 401이면 손님으로 둔다
     api<Me>("/api/me")
       .then((me) => {
-        setUser({ nickname: me.name, provider: me.provider, admin: me.admin });
+        setUser({ nickname: me.name, provider: me.provider, admin: me.admin, repoAccess: me.githubRepoAccess });
         // 가입할 때 고른 선택 동의를 로그인이 끝난 뒤에 저장한다
         const pending = sessionStorage.getItem(PENDING_CONSENT);
         sessionStorage.removeItem(PENDING_CONSENT);

@@ -10,11 +10,11 @@ class LoginService:
     def __init__(self, github: IdentityProvider) -> None:
         self._providers = {"github": github}
 
-    def start(self, provider: str) -> tuple[str, str]:
-        """(제공사 화면 주소, 쿠키에 넣어 둘 state)."""
+    def start(self, provider: str, repo: bool = False) -> tuple[str, str]:
+        """(제공사 화면 주소, 쿠키에 넣어 둘 state). repo면 비공개 저장소 권한도 받는다."""
         rules.check_provider(provider)
         state = secrets.token_urlsafe(24)
-        return self._providers[provider].authorize_url(state), state
+        return self._providers[provider].authorize_url(state, repo), state
 
     async def finish(self, provider: str, code: str | None, state: str | None, sent_state: str | None) -> Profile:
         rules.check_provider(provider)
