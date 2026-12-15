@@ -77,9 +77,17 @@ def _http_error(error: errors.AnalysisError) -> HTTPException:
     return HTTPException(status_code=_STATUS[type(error)], detail=str(error))
 
 
-def _client(request: Request) -> str:
+def _client(request: Request, user: CurrentUser | None) -> tuple[str, ...]:
     # 프록시 뒤에서는 uvicorn이 실제 주소를 넣어 주어야 한다 (--proxy-headers)
-    return request.client.host if request.client else "unknown"
+    address = request.client.host if request.client else "unknown"
+    # 로그인했으면 계정과 주소를 둘 다 센다. 계정을 여러 개 만들어 한도를 늘리지 못하게
+    return (address, f"user:{user.id}") if user else (address,)
+
+
+def _require_login(user: CurrentUser | None) -> None:
+    # 분석은 LLM 비용이 들어 로그인한 사람만 한다. 화면을 거치지 않고 주소를 직접 불러도 막는다
+    if user is None:
+        raise _http_error(errors.LoginRequired("분석은 로그인한 뒤에 할 수 있어요. 예시 프로젝트는 로그인 없이 볼 수 있어요."))
 
 
 def _response(service: JobService, job: Job) -> AnalysisJobResponse:
@@ -100,10 +108,11 @@ async def create_analysis(
     service: Service,
     user: Annotated[CurrentUser | None, Depends(get_current_user)],
 ) -> AnalysisJobResponse:
+    _require_login(user)
     _configure(service)
     try:
         job = await service.submit_repository(
-            body.source_url, logged_in=user is not None, client=_client(request),
+            body.source_url, logged_in=user is not None, client=_client(request, user),
             user=user.id if user else None, token=user.github_token if user else None,
         )
     except errors.AnalysisError as error:
@@ -130,14 +139,16 @@ async def create_analysis(
         }
     },
 )
-async def upload_analysis(request: Request, service: Service) -> AnalysisJobResponse:
+async def upload_analysis(request: Request, service: Service, user: User) -> AnalysisJobResponse:
+    _require_login(user)  # 파일을 받기 전에 거절한다
     _configure(service)
+    client = _client(request, user)
     try:
-        job_id, archive = service.reserve_upload(_client(request))
+        job_id, archive = service.reserve_upload(client)
         accepted = False
         try:
             name = await receive_zip(request, archive, service.limits.upload_bytes)
-            job = await service.submit_upload(job_id, name, _client(request))
+            job = await service.submit_upload(job_id, name, client)
             accepted = True
         finally:  # 오류든 연결 끊김이든 접수하지 못하면 지운다
             if not accepted:

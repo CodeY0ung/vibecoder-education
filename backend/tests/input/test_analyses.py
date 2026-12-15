@@ -25,11 +25,13 @@ from apps.analysis.domain.errors import (
     LimitExceeded,
     LoginRequired,
     QueueFull,
+    RateLimited,
     RepositoryNotFound,
     UpstreamFailed,
 )
 from apps.analysis.domain.job import Repository
 from apps.analysis.domain.limits import Limits
+from core.auth import CurrentUser, get_current_user
 from main import app
 
 URL = "https://github.com/owner/repo"
@@ -296,6 +298,22 @@ def test_github_check_errors(response, logged_in, expected):
         asyncio.run(source.check(Repository("owner", "repo"), logged_in))
 
 
+def test_public_download_skips_the_api_and_private_uses_the_users_token(tmp_path):
+    seen = []
+
+    def handler(request):
+        seen.append((request.url.host, request.url.path, request.headers.get("authorization", "")))
+        return httpx.Response(200, content=b"zip")
+
+    source = GitHubSource(Limits(), token="server-token", transport=httpx.MockTransport(handler))
+    asyncio.run(source.download(Repository("o", "r"), tmp_path / "public.zip"))
+    asyncio.run(source.download(Repository("o", "r"), tmp_path / "private.zip", token="user-token"))
+    assert seen == [
+        ("codeload.github.com", "/o/r/zip/HEAD", ""),
+        ("api.github.com", "/repos/o/r/zipball", "Bearer user-token"),
+    ]
+
+
 def test_github_download_follows_redirect_and_stops_at_limit(tmp_path):
     def handler(request):
         if request.url.host == "api.github.com":
@@ -316,6 +334,7 @@ def api(tmp_path):
     service, workspace = make_service(tmp_path, limits=replace(Limits(), upload_bytes=1024 * 1024))
     workspace.create("left-by-killed-server")
     app.dependency_overrides[get_job_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id="github:1")  # 분석은 로그인한 사람만 한다
     try:
         with TestClient(app) as client:
             yield client, workspace
@@ -330,6 +349,15 @@ def wait_for_end(client, job_id):
             return body
         time.sleep(0.01)
     raise AssertionError("작업이 끝나지 않음")
+
+
+def test_guests_cannot_start_an_analysis(api):
+    client, workspace = api
+    del app.dependency_overrides[get_current_user]
+    assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 401
+    upload = client.post("/api/analyses/upload", files={"file": ("p.zip", make_zip({"a.py": "x"}))})
+    assert upload.status_code == 401 and isinstance(upload.json()["detail"], str)
+    assert workspace.job_ids() == []  # 파일을 받기 전에 거절해 남는 폴더가 없다
 
 
 def test_restart_removes_leftover_folders(api):
@@ -377,3 +405,65 @@ def test_bad_url_and_unknown_job(api):
     client, _ = api
     assert client.post("/api/analyses", json={"sourceUrl": "https://example.com/a/b"}).status_code == 422
     assert client.get("/api/analyses/none").status_code == 404
+
+
+def test_logged_in_users_are_limited_by_account_and_address(tmp_path):
+    service, _ = make_service(tmp_path, limits=replace(Limits(), analyses_per_client_hour=1, analyses_total_hour=100))
+    app.dependency_overrides[get_job_service] = lambda: service
+    login = lambda name: app.dependency_overrides.__setitem__(  # noqa: E731
+        get_current_user, lambda: CurrentUser(id=f"github:{name}", github_token=None)
+    )
+    try:
+        with TestClient(app) as client:
+            login("a")
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 202
+            login("b")  # 같은 주소에서 계정만 바꿔도 한도가 늘지 않는다
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
+            login("a")
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
+        service._rate.check(("other-address",), service._clock())  # 다른 주소라도 같은 계정이면 막힌다
+        with pytest.raises(RateLimited):
+            service._rate.check(("other-address", "user:github:a"), service._clock())
+    finally:
+        app.dependency_overrides.clear()
+
+@pytest.mark.parametrize("private, expected", [(False, ["Flask", "SecretApp"]), (True, [])])
+def test_tech_names_are_not_recorded_for_private_projects(tmp_path, private, expected):
+    from apps.analysis.domain.map import MapNode, Position
+
+    recorded = []
+
+    class Recorder:
+        def record(self, kind, **props):
+            recorded.append(props["tag"])
+
+    service, _ = make_service(tmp_path)
+    service._recorder = Recorder()
+    root = MapNode(id="root", name="x", tech="Flask, SecretApp", summary="", pitch="", pos=Position(x=50, y=50))
+    service._tags(root, (), private)
+    assert recorded == expected
+
+
+def test_commit_comes_from_the_github_zip_comment(tmp_path):
+    from apps.analysis.domain.job import archive_commit
+
+    sha = "672971d66a2ef9f85151e53283113f33d642dabd"
+    assert archive_commit(sha.encode()) == sha
+    assert archive_commit(b"") is None and archive_commit(b"not a commit") is None
+
+    class CommentedSource(FakeSource):
+        async def download(self, repository, destination, token=None):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("o-r-abc/main.py", "print(1)\n")
+                zipped.comment = sha.encode()
+            destination.write_bytes(buffer.getvalue())
+
+    service, _ = make_service(tmp_path, source=CommentedSource())
+
+    async def run():
+        job = await service.submit_repository(URL, logged_in=True)
+        await settle(service)
+        return job
+
+    assert asyncio.run(run()).commit == sha

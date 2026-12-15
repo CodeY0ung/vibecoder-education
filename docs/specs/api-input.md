@@ -8,7 +8,7 @@
 
 | 메서드와 경로 | 내용 |
 | --- | --- |
-| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 로그인한 상태에서 `github`을 부르면 지금 계정에 GitHub을 연결. GitHub은 평소 `read:user`만 받고, `?repo=1`이면 비공개 저장소를 읽는 `repo` 권한도 받음 |
+| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 콜백이 끝나면 그 제공사 계정으로 로그인됨(이전 세션은 닫음). 비공개 저장소는 GitHub 계정만 지원하고 Google·카카오 계정은 지원하지 않음. GitHub은 평소 `read:user`만 받고, `?repo=1`이면 비공개 저장소를 읽는 `repo` 권한도 받음 |
 | `GET /api/auth/{provider}/callback` | 처음이면 가입(FR-26), 세션 쿠키를 심고 `FRONTEND_BASE_URL`로 이동. 실패하면 `?loginError=1`을 붙임 |
 | `POST /api/auth/logout` | 204 |
 | `GET /api/me` | 200 `Me`, 로그인하지 않았으면 401 |
@@ -63,7 +63,8 @@ def get_current_user() -> CurrentUser | None   # FastAPI 의존성, 로그인 �
 | 상태 | 경우 |
 | --- | --- |
 | 422 | 주소 형식 오류 |
-| 401 / 404 | `POST /api/projects`와 같음 |
+| 401 | 로그인하지 않음 (분석은 LLM 비용이 들어 로그인한 사람만, 2026-12-15) |
+| 404 | 저장소가 없거나 권한이 없음 |
 | 413 | 저장소가 크기 한도를 넘음 |
 | 429 | 요청 한도 초과 또는 대기열이 가득 참 |
 | 502 | GitHub 확인에 실패 |
@@ -74,6 +75,7 @@ def get_current_user() -> CurrentUser | None   # FastAPI 의존성, 로그인 �
 
 | 상태 | 경우 |
 | --- | --- |
+| 401 | 로그인하지 않음. 파일을 받기 전에 거절 |
 | 422 | zip이 아니거나, 깨졌거나, 분석할 파일이 없음 |
 | 413 | 크기, 파일 수 또는 압축률 한도 초과 |
 | 429 | 요청 한도 초과 또는 대기열이 가득 참 |
@@ -125,6 +127,7 @@ type Analysis = {
     name: string;                      // 저장소 이름 또는 zip 파일 이름
     url: string | null;                // zip이면 null
     private: boolean;                  // zip은 true
+    commit: string | null;             // 분석한 커밋 번호 40자. zip처럼 알 수 없으면 null (2026-12-15, 이우영 제안)
   };
   map: MapNode;
   interview: InterviewItem[];

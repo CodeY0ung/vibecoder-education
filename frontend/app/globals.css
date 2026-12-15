@@ -715,6 +715,14 @@ body[data-touring] { padding-bottom: 15rem; }
 /* 손님 시작 화면, 도움이 됐는지 묻기 */
 .start .guest { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 1.5rem; }
 .start .guest .tour-link { margin-left: 0; }
+/* 이 브라우저에 저장한 분석 결과 목록 */
+.start .saved { margin-top: 1.5rem; }
+.start .saved h2 { font-size: 1rem; margin: 0 0 .5rem; }
+.start .saved ul { list-style: none; margin: 0; padding: 0; }
+.start .saved li { display: flex; align-items: center; gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--line); }
+.start .saved li > span { flex: 1; display: flex; flex-direction: column; }
+.start .saved small { opacity: .7; }
+.save-warn { margin: 0; padding: .6rem 1.5rem; background: var(--paper); border-bottom: 1px solid var(--line); }
 .thumbs { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; font-size: .85rem; color: var(--muted); margin-top: .6rem; }
 .thumbs button { border: 1.5px solid var(--line-strong); border-radius: 999px; padding: .2rem .7rem; color: var(--ink); background: var(--paper); }
 .thumbs button:hover { border-color: var(--ink); }

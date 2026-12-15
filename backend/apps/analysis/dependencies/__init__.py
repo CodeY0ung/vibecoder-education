@@ -29,8 +29,10 @@ def build_llm_client() -> LlmClient:
 @lru_cache(maxsize=1)
 def get_llm_gateway() -> LlmGateway:
     limits = Limits()
-    parallel = CLI_PARALLEL if get_settings().llm_provider == "claude-cli" else limits.llm_parallel
-    return LlmGateway(build_llm_client(), limits.llm_input_chars, parallel, limits.llm_seconds)
+    cli = get_settings().llm_provider == "claude-cli"
+    parallel = CLI_PARALLEL if cli else limits.llm_parallel
+    seconds = limits.llm_cli_seconds if cli else limits.llm_seconds
+    return LlmGateway(build_llm_client(), limits.llm_input_chars, parallel, seconds)
 
 
 def get_map_builder() -> MapBuilder:
