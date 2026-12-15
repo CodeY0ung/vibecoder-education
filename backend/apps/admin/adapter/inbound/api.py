@@ -49,6 +49,10 @@ class SettingRequest(ApiModel):
     value: Any
 
 
+class ApproveRequest(ApiModel):
+    value: str  # 승인하는 사람이 본 기다리는 값 (pending의 value 그대로)
+
+
 class PendingSchema(ApiModel):
     name: str
     value: str
@@ -122,9 +126,9 @@ def change_setting(body: SettingRequest, actor: Admin, service: Service) -> Sett
 
 
 @router.post("/admin/settings/{name}/approve", response_model=SettingsSchema)
-def approve_setting(name: str, actor: Admin, service: Service) -> SettingsSchema:
+def approve_setting(name: str, body: ApproveRequest, actor: Admin, service: Service) -> SettingsSchema:
     try:
-        service.approve_setting(name, _owner(actor))
+        service.approve_setting(name, _owner(actor), body.value)
     except rules.InvalidSetting as error:
         raise HTTPException(status_code=409, detail=str(error))
     return _settings(service, actor)

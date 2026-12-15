@@ -15,6 +15,7 @@ import { ChatRoom, levelText, type Entry } from "./ChatRoom";
 import { Report } from "./Report";
 import { CSS } from "./look";
 import { useSignedIn } from "./signedIn";
+import { keepNote, recordInterview, showNotes, takePractice } from "./notebook";
 
 // 면접관 모드는 화상 면접(음성으로 진행)과 채팅 면접 두 가지다. 고른 방식과 자막 설정은 이 브라우저에 기억한다
 const MODE_KEY = "vibeon-interview-mode";
@@ -45,7 +46,15 @@ export function Interview({
   const [phase, setPhase] = useState<Phase>("intro");
   const [count, setCount] = useState(Math.min(3, items.length));
   // 난이도가 섞이게 고르고 쉬운 질문부터 묻는다
-  const asked = useMemo(() => pick(items, count), [items, count]);
+  // 오답노트에서 고른 질문만 연습할 때의 질문 id. null이면 전체에서 고른다
+  const [only, setOnly] = useState<string[] | null>(null);
+  const asked = useMemo(() => {
+    if (!only) return pick(items, count);
+    const chosen = items.filter((x) => only.includes(x.q.id));
+    return pick(chosen, chosen.length);
+  }, [items, count, only]);
+  // 결과 화면에서 오답노트에 담긴 질문
+  const [noted, setNoted] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
   const [draft, setDraft] = useState("");
   const [follow, setFollow] = useState<string | null>(null);
@@ -89,7 +98,8 @@ export function Interview({
     localStorage.setItem(CAPTIONS_KEY, on ? "on" : "off");
   }
 
-  const item = asked[index];
+  // 고른 질문 수가 바뀐 직후에도 화면이 깨지지 않게 범위 안에서 고른다
+  const item = asked[Math.min(index, asked.length - 1)];
   const result = results[index];
   const missing = result ? item.points.filter((_, i) => !result.hit[i]) : [];
 
@@ -186,6 +196,22 @@ export function Interview({
     setListening(false);
   }
 
+  // 오답노트의 "다시 연습"으로 들어오면 그 질문만 고른 채 시작 화면을 보인다
+  useEffect(() => {
+    if (!active) return;
+    const ids = takePractice();
+    if (!ids) return;
+    const found = items.filter((x) => ids.includes(x.q.id));
+    if (!found.length) return;
+    pause();
+    setOnly(ids);
+    setCount(found.length);
+    setIndex(0);
+    setResults([]);
+    setPhase("intro");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active]);
+
   useEffect(() => {
     if (!active) stopMic();
     return stopMic;
@@ -257,6 +283,7 @@ export function Interview({
         hit: results.reduce((n, r) => n + r.hit.filter(Boolean).length, 0),
         total: asked.reduce((n, x) => n + x.points.length, 0),
       });
+    setNoted(recordInterview(asked, results));
     setPhase("report");
   }
 
@@ -385,10 +412,26 @@ export function Interview({
   }
 
   const counts = [...new Set([Math.min(3, items.length), items.length])];
+  function everything() {
+    setIndex(0);
+    setResults([]);
+    setOnly(null);
+    setCount(Math.min(3, items.length));
+  }
+  function keep(i: number, on: boolean) {
+    keepNote(asked[i], results[i], on);
+    const id = asked[i].q.id;
+    setNoted((ids) => (on ? [...ids.filter((x) => x !== id), id] : ids.filter((x) => x !== id)));
+  }
   let body: React.ReactNode;
   if (phase === "intro")
-    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin} />;
-  else if (phase === "report") body = <Report asked={asked} results={results} go={go} again={() => setPhase("intro")} />;
+    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin}
+      only={only ? asked.length : 0} everything={everything} />;
+  else if (phase === "report")
+    body = (
+      <Report asked={asked} results={results} go={go} again={() => { everything(); setPhase("intro"); }}
+        noted={noted} keep={keep} notes={showNotes} />
+    );
   else {
     const room = {
       active, phase, index, count, item, follow, line, seconds, speaking, listening, judging, paused, draft, setDraft, message, result,

@@ -11,6 +11,7 @@ import { Questions } from "./map/Questions";
 import { Summary } from "./summary/Summary";
 import { Assistant } from "./assistant/Assistant";
 import { Interview } from "./interview/Interview";
+import { Notebook } from "./summary/Notebook";
 import { replayTour } from "./tour/Tour";
 import { Login, type User } from "./account/Login";
 import { UserMenu } from "./account/UserMenu";
@@ -216,12 +217,12 @@ export function App() {
   if (route === "login") return <Login failed={loginFailed} />;
   if (route === "admin") return <Admin user={user} />;
   if (route === "privacy") return <Privacy />;
-  if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} canKeep={consent.keepText} account={account} />;
+  if (!["map", "summary", "interview", "notes", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} canKeep={consent.keepText} account={account} />;
   // ERD, 흐름, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
   const example = isExample();
   // 면접관 모드는 예시이거나, 분석 결과에 면접 항목이 있을 때 연다
   const canInterview = example || interview.length > 0;
-  const view = example || route === "summary" || (route === "interview" && canInterview) ? route : "map";
+  const view = example || route === "summary" || ((route === "interview" || route === "notes") && canInterview) ? route : "map";
   const interviewing = view === "interview";
 
   const found = trail(view === "map" ? ids : []);
@@ -243,6 +244,23 @@ export function App() {
   );
   // 음성 설명의 강조는 해당 화면에 있을 때만 적용한다.
   const focus = view === "map" && step?.path.join("/") === path.join("/") ? step : null;
+  const explain = (
+    <section className="explain" data-spot={focus?.spot === "explain"}>
+      <h2>{node.flow ? "이 기능을 이렇게 설명하세요" : "이렇게 설명하세요"}</h2>
+      <p className="pitch">{node.pitch}</p>
+      {node.why && (
+        <dl>
+          <dt>{flowMap ? "이유" : "선택"}</dt>
+          <dd>{node.why.choice}</dd>
+          <dt>대안</dt>
+          <dd>{node.why.alternative}</dd>
+          <dt>{flowMap ? "약점" : "한계"}</dt>
+          <dd>{node.why.limit}</dd>
+        </dl>
+      )}
+    </section>
+  );
+  const questions = node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />;
   // 기능 화면은 코드가 단계에 있어, 고른 줄 해설이 어느 단계의 것인지로 지금 보는 코드를 안다
   const steps = node.children?.filter((c) => c.code) ?? [];
   const current = steps.find((c) => picked && c.code?.notes.includes(picked));
@@ -268,11 +286,15 @@ export function App() {
           <a href={mapHash([])} aria-current={view === "map" || view === "erd" || view === "flow" ? "page" : undefined}>지도</a>
           <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 준비</a>
           {canInterview && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
+          {canInterview && <a href="#/notes" aria-current={view === "notes" ? "page" : undefined}>오답노트</a>}
         </nav>
         {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
-        <span className="score">
-          {total}개 중 <b>{ready}</b>개 준비됨
-        </span>
+        {/* 면접 질문을 만들지 않은 결과에는 질문 수를 보이지 않는다 */}
+        {total > 0 && (
+          <span className="score">
+            {total}개 중 <b>{ready}</b>개 준비됨
+          </span>
+        )}
         {/* 결과는 이 브라우저에만 남으므로, 다른 곳으로 옮길 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
         {account}
@@ -289,7 +311,9 @@ export function App() {
         </div>
       )}
 
-      {interviewing ? null : view === "summary" ? (
+      {interviewing ? null : view === "notes" ? (
+        <Notebook go={go} canPractice={canInterview} />
+      ) : view === "summary" ? (
         <Summary known={known} go={go} canInterview={canInterview} />
       ) : view === "erd" || view === "flow" ? (
         <div className="layout single">
@@ -337,7 +361,6 @@ export function App() {
               <p>{node.summary}</p>
             </div>
 
-            {flowMap && depth === 0 && <Overview node={node} onOpen={(id) => go([id])} />}
             {node.flow && <Trace feature={node} onSelect={setPicked} />}
             {!flowMap && node.children && (
               <>
@@ -347,22 +370,15 @@ export function App() {
             )}
             {node.code && <CodeView code={node.code} focus={focus?.lines} onSelect={setPicked} />}
 
-            <section className="explain" data-spot={focus?.spot === "explain"}>
-              <h2>{node.flow ? "이 기능을 이렇게 설명하세요" : "이렇게 설명하세요"}</h2>
-              <p className="pitch">{node.pitch}</p>
-              {node.why && (
-                <dl>
-                  <dt>{flowMap ? "이유" : "선택"}</dt>
-                  <dd>{node.why.choice}</dd>
-                  <dt>대안</dt>
-                  <dd>{node.why.alternative}</dd>
-                  <dt>{flowMap ? "약점" : "한계"}</dt>
-                  <dd>{node.why.limit}</dd>
-                </dl>
-              )}
-            </section>
-
-            {node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />}
+            {/* 분석 결과의 첫 화면은 전체 구조, 기능 흐름, 설명을 탭으로 나눈다 */}
+            {flowMap && depth === 0 ? (
+              <Overview node={node} onOpen={(id) => go([id])} showExplain={focus?.spot === "explain"} explain={<>{explain}{questions}</>} />
+            ) : (
+              <>
+                {explain}
+                {questions}
+              </>
+            )}
           </main>
         </div>
       )}

@@ -8,6 +8,7 @@
 
 ```ts
 type Evidence = { path: string; startLine: number; endLine: number };
+type Side = "client" | "server" | "store";   // 화면(사용자 포함), 서버, 저장소와 외부 서비스
 
 type MapNode = {
   id: string;
@@ -22,8 +23,10 @@ type MapNode = {
             guessed?: boolean }[];             // 코드에서 직접 호출을 확인하지 못한 연결
   flow?: boolean;                      // 하위 노드가 데이터가 거치는 단계인 기능
   segments?: { from: string; to: string; steps: string[];  // 기능에만. 데이터가 출발해 도착할 때까지
-               failure: boolean }[];             // 실패했을 때만 지나는 길
-  io?: { receives: string; passes: string; branches: string[] };  // 단계에만
+               failure: boolean;                 // 실패했을 때만 지나는 길
+               fromSide?: Side; toSide?: Side }[];  // 출발한 곳과 도착한 곳이 있는 칸 (2026-12-15 추가)
+  io?: { receives: string; passes: string; branches: string[];  // 단계에만
+         side?: "client" | "server" };           // 단계의 코드가 있는 칸. 코드로 정한다 (2026-12-15 추가)
   architecture?: {                     // 최상위 노드에만. layer 1 화면, 2 서버, 3 저장소와 외부 서비스
     parts: { id: string; layer: number; name: string; tech: string; summary: string }[];
     links: { from: string; to: string; label: string }[];
@@ -44,10 +47,12 @@ type MapNode = {
 3. 노드 `id`는 영문 소문자, 숫자, `-`만 쓰고 형제끼리 겹치지 않습니다. 질문 `id`는 지도 전체에서 겹치지 않습니다.
 4. 기능은 1~5개, 기능의 단계는 1~18개입니다. 맨 아래 노드(단계)는 `code`와 `io`를 가집니다. 같은 코드가 여러 단계에 나올 수 있습니다. root와 기능의 `pitch`는 줄바꿈이 있는 말하기용 설명이며 파일명과 함수명을 쓰지 않습니다.
 5. `code.notes`는 1개 이상이고, 줄 번호는 `source` 범위 안이며 서로 겹치지 않습니다.
-6. 전체 질문은 15개이며(FR-10), root와 기능에만 둡니다. root와 모든 기능에 1개 이상 있고, 단계의 `questions`는 빈 배열입니다.
+6. 전체 질문은 15개이며(FR-10), root와 기능에만 둡니다. root와 모든 기능에 1개 이상 있고, 단계의 `questions`는 빈 배열입니다. **2026-12-15부터 면접 질문 만들기를 잠시 껐습니다**(`map_builder.py`의 `MAKE_QUESTIONS`). 끈 동안은 모든 `questions`가 빈 배열이고 `interview`도 빈 배열이며, 화면은 면접관 모드와 질문 수를 숨깁니다.
 7. `edges`의 `from`, `to`는 같은 노드의 자식 `id`입니다.
 8. `pos`는 블록이 겹치지 않게 15~85 사이에 둡니다.
 9. `evidence`가 없는 설명은 `inferred: true`입니다. 근거의 파일과 줄은 실제 저장소에 있어야 합니다.
+
+기능은 사용자가 서비스를 쓰는 순서대로 나옵니다. 화면의 첫 화면은 전체 구조, 기능 흐름, 설명 탭이고, 기능 화면은 `io.side`와 `fromSide`·`toSide`로 단계를 화면·서버·저장소 칸에 놓습니다. 값이 없는 예전 결과는 파일 경로로 짐작합니다.
 
 ## 사용 지표와 관리자 페이지 (2026-12-08 추가)
 
@@ -85,7 +90,7 @@ type EventRequest =
 | 경로 | 내용 |
 | --- | --- |
 | `GET /api/admin/summary?days=7\|30\|90` | 기간의 집계와 직전 같은 기간의 개요, 경고 문장. 형식은 `frontend/lib/types/admin.ts`의 `AdminSummary`. 표본이 5건보다 적은 세부 항목은 "5건 미만 합계"로 합쳐집니다 |
-| `GET /api/admin/settings`, `PUT /api/admin/settings` | `{ values, canEdit, needsApproval, pending: { name, value, actor }[] }`. `ADMIN_USERS`에 관리자가 둘 이상이면 `PUT`은 변경을 `pending`에 올리기만 하고, 올린 사람이 아닌 관리자가 `POST /api/admin/settings/{name}/approve`를 불러야 반영됩니다(자기 것을 승인하거나 기다리는 변경이 없으면 409). `DELETE /api/admin/settings/{name}/pending`은 올린 변경을 버립니다. 관리자가 한 명이면 바로 반영됩니다. `PUT`의 본문은 `{ name, value }`. 바꿀 수 있는 값: `running_jobs`, `queued_jobs`, `analyses_per_client_hour`, `analyses_total_hour`, `daily_cost_limit`(달러, 넘으면 LLM 호출을 멈춤), `admins` |
+| `GET /api/admin/settings`, `PUT /api/admin/settings` | `{ values, canEdit, needsApproval, pending: { name, value, actor }[] }`. `ADMIN_USERS`에 관리자가 둘 이상이면 `PUT`은 변경을 `pending`에 올리기만 하고, 올린 사람이 아닌 관리자가 `POST /api/admin/settings/{name}/approve`를 본문 `{ value }`(화면에서 본 `pending`의 값)와 함께 불러야 반영됩니다(자기 것을 승인하거나, 기다리는 변경이 없거나, 본 값과 기다리는 값이 다르면 409). `DELETE /api/admin/settings/{name}/pending`은 올린 변경을 버립니다. 관리자가 한 명이면 바로 반영됩니다. `PUT`의 본문은 `{ name, value }`. 바꿀 수 있는 값: `running_jobs`, `queued_jobs`, `analyses_per_client_hour`, `analyses_total_hour`, `daily_cost_limit`(달러, 넘으면 LLM 호출을 멈춤), `admins` |
 | `GET·POST /api/admin/notes`, `PATCH /api/admin/notes/{id}` | 관리자가 남기는 기록(제한값 조정 제안, 파서 추가 대상 등). 영역은 `limits`, `parser`, `effort`, `quality`, `interview`, `ask` |
 | `GET /api/admin/audits` | 최근 100건의 `{ at, actor, action }` |
 | `GET /api/admin/export.csv?days=` | 날짜와 종류별 개수 |
