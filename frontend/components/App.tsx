@@ -19,14 +19,26 @@ import { Flow } from "./map/Flow";
 import { erd, flows } from "@/lib/mock/diagrams";
 import type { Step } from "@/lib/mock/answers";
 import type { CodeNote, Consent, InterviewItem, MapNode, Me, Source } from "@/lib/types";
-import type { Result } from "@/lib/loadResult";
+import type { Result, SavedMeta } from "@/lib/loadResult";
+import {
+  currentProject, deletePrivateProjects, knownKey, readProject, saveProject, setCurrentProject,
+} from "@/lib/savedProjects";
 import { api } from "@/lib/api";
 import { track } from "@/lib/track";
 import { Admin } from "./admin/Admin";
 import { Privacy } from "./account/Privacy";
 import { PENDING_CONSENT } from "./account/Login";
 
+// 예시 프로젝트의 준비 표시. 저장한 프로젝트는 knownKey(id)에 따로 둔다
 const KEY = "vibe-known";
+
+function readKnown(key: string): Set<string> {
+  try {
+    return new Set(JSON.parse(localStorage.getItem(key) ?? "[]"));
+  } catch {
+    return new Set(); // 저장된 값이 깨졌으면 빈 상태로 시작
+  }
+}
 const LEVELS = ["전체 구조", "영역", "기능과 코드"];
 // 기능 흐름 지도는 두 단계다. 코드 단계는 기능 화면 안에서 넘긴다
 const FLOW_LEVELS = ["전체 구조", "기능 흐름"];
@@ -66,6 +78,10 @@ export function App() {
   // 선택 동의와, 지금 연 프로젝트의 질문·답변을 보관해도 되는지
   const [consent, setConsent] = useState<Consent>({ keepText: false, training: false });
   const [store, setStore] = useState(false);
+  // 지금 연 분석 결과(예시면 null), 준비 표시를 둘 곳, 저장 공간이 모자랐는지
+  const [opened, setOpened] = useState<SavedMeta | null>(null);
+  const [knownAt, setKnownAt] = useState(KEY);
+  const [saveFailed, setSaveFailed] = useState(false);
   useEffect(() => {
     if (hash === "#/interview") setInterviewed(true);
   }, [hash]);
@@ -75,13 +91,20 @@ export function App() {
       setHash(window.location.hash);
       window.scrollTo(0, 0);
     };
+    // 새로고침: 보던 분석 결과를 브라우저 저장소에서 다시 연다
+    const restored = readProject(currentProject() ?? "");
+    if (restored?.meta) {
+      openProject(restored.map);
+      setInterview(restored.interview);
+      setOpened(restored.meta);
+      setKnownAt(knownKey(restored.meta.id));
+      setKnown(readKnown(knownKey(restored.meta.id)));
+    } else {
+      setCurrentProject(null);
+      setKnown(readKnown(KEY));
+    }
     sync();
     window.addEventListener("hashchange", sync);
-    try {
-      setKnown(new Set(JSON.parse(localStorage.getItem(KEY) ?? "[]")));
-    } catch {
-      /* 저장된 값이 깨졌으면 빈 상태로 시작 */
-    }
     // 사용 지표: 다시 온 브라우저인지만 센다
     track("visit", { returning: localStorage.getItem("vibeon-visited") === "1" });
     localStorage.setItem("vibeon-visited", "1");
@@ -110,36 +133,66 @@ export function App() {
   // 튜토리얼이 마지막에 로그인으로 안내할지 정할 수 있게 적어 둔다
   useEffect(() => void document.body.toggleAttribute("data-signed-in", !!user), [user]);
 
+  // 로그아웃·탈퇴하면 이 브라우저의 비공개 프로젝트를 지우고, 열려 있었으면 닫는다
+  const forgetPrivate = useCallback(() => {
+    deletePrivateProjects();
+    if (opened?.private) {
+      openProject(null);
+      setOpened(null);
+      setInterview([]);
+      setCurrentProject(null);
+      window.location.hash = "";
+    }
+  }, [opened]);
+
   const logout = useCallback(() => {
     api<void>("/api/auth/logout", { method: "POST" }).catch(() => {});
     setUser(null);
-  }, []);
+    forgetPrivate();
+  }, [forgetPrivate]);
 
   // 탈퇴: 서버가 계정의 세션과 토큰을 모두 지운다
   const leave = useCallback(() => {
     api<void>("/api/me", { method: "DELETE" }).catch(() => {});
     setUser(null);
-  }, []);
+    forgetPrivate();
+  }, [forgetPrivate]);
 
   const toggle = useCallback((id: string) => {
     setKnown((prev) => {
       const next = new Set(prev);
       if (!next.delete(id)) next.add(id);
-      localStorage.setItem(KEY, JSON.stringify([...next]));
+      try {
+        localStorage.setItem(knownAt, JSON.stringify([...next]));
+      } catch {
+        /* 저장 공간이 모자라도 화면의 표시는 바꾼다 */
+      }
       return next;
     });
-  }, []);
+  }, [knownAt]);
 
   const go = useCallback((path: string[]) => {
     window.location.hash = mapHash(path);
   }, []);
   const start = useCallback(() => {
     openProject(null);
+    setOpened(null);
+    setCurrentProject(null);
+    setSaveFailed(false);
+    setKnownAt(KEY);
+    setKnown(readKnown(KEY));
     track("example_open", {});
     go([]);
   }, [go]);
-  const load = useCallback(({ map, interview, shareable }: Result, keep = false) => {
+  const load = useCallback((result: Result, keep = false) => {
+    const { map, interview, shareable, meta } = result;
     setStore(keep && shareable);
+    // 실제 분석 결과만 저장한다. 개발용 파일(id 없음)은 이번 탭에서만 연다
+    setSaveFailed(!!meta && !saveProject(result));
+    setOpened(meta);
+    setCurrentProject(meta?.id ?? null);
+    setKnownAt(meta ? knownKey(meta.id) : KEY);
+    setKnown(readKnown(meta ? knownKey(meta.id) : KEY));
     openProject(map);
     setInterview(interview);
     setInterviewed(false);
@@ -209,10 +262,15 @@ export function App() {
         <span className="score">
           {total}개 중 <b>{ready}</b>개 준비됨
         </span>
-        {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
+        {/* 결과는 이 브라우저에만 남으므로, 다른 곳으로 옮길 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
         {account}
       </header>
+      {saveFailed && (
+        <p className="save-warn" role="status">
+          브라우저 저장 공간이 모자라 이 분석 결과를 저장하지 못했어요. 지금 화면은 그대로 볼 수 있지만, 탭을 닫으면 사라져요. 시작 화면에서 안 쓰는 프로젝트를 지우거나 PDF로 저장해 두세요.
+        </p>
+      )}
 
       {canInterview && (interviewed || interviewing) && (
         <div hidden={!interviewing}>
