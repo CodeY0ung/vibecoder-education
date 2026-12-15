@@ -1,5 +1,6 @@
 "use client";
 // 면접 준비의 선택 이유. 윤성혜 담당. 분석 결과(why, pitch, questions)를 그대로 읽고 형식은 바꾸지 않는다
+import { useState } from "react";
 import type { MapNode } from "@/lib/types";
 import { Alternatives } from "./Alternatives";
 
@@ -25,7 +26,32 @@ const ASKS = [
   { q: "③ 단점은요?", hint: "내가 먼저 말할 약점" },
 ];
 
-export function Decisions({ decisions, go }: { decisions: Found[]; go: (path: string[]) => void }) {
+/** 이어서 나올 수 있는 질문 하나. 누르면 [면접 질문]에서 그 질문을 보여 준다 */
+function FollowUp({ text, onClick }: { text: string; onClick: () => void }) {
+  const [on, setOn] = useState(false);
+  return (
+    <li style={{ marginBottom: ".3rem" }}>
+      <button
+        type="button"
+        onClick={onClick}
+        onMouseEnter={() => setOn(true)}
+        onMouseLeave={() => setOn(false)}
+        onFocus={() => setOn(true)}
+        onBlur={() => setOn(false)}
+        style={{
+          width: "100%", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", textAlign: "left",
+          border: 0, borderLeft: "4px solid var(--ink)", borderRadius: 6, padding: ".35rem .7rem", font: "inherit", color: "var(--ink)", cursor: "pointer",
+          background: on ? "var(--mark-soft)" : "var(--soft)",
+        }}
+      >
+        <span>{text}</span>
+        <small style={{ fontWeight: 700, whiteSpace: "nowrap", visibility: on ? "visible" : "hidden" }}>면접 질문에서 보기 →</small>
+      </button>
+    </li>
+  );
+}
+
+export function Decisions({ decisions, go, ask }: { decisions: Found[]; go: (path: string[]) => void; ask: (id: string) => void }) {
   return (
     <section>
       <h2>선택 이유 {decisions.length}개</h2>
@@ -66,9 +92,7 @@ export function Decisions({ decisions, go }: { decisions: Found[]; go: (path: st
               <div style={{ marginTop: ".9rem" }}>
                 <b style={{ display: "block", fontSize: ".85rem", marginBottom: ".3rem" }}>이어서 나올 수 있는 질문</b>
                 <ul>
-                  {node.questions.map((q) => (
-                    <li key={q.id} style={{ borderLeft: "4px solid var(--ink)", background: "var(--soft)", borderRadius: 6, padding: ".35rem .7rem", marginBottom: ".3rem" }}>{q.q}</li>
-                  ))}
+                  {node.questions.map((q) => <FollowUp key={q.id} text={q.q} onClick={() => ask(q.id)} />)}
                 </ul>
               </div>
             )}
