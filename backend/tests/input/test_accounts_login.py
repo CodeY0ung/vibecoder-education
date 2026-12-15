@@ -28,18 +28,20 @@ TOKEN = "gho_user_token_value"
 
 class FakeProvider(IdentityProvider):
     def __init__(self, user="1", configured=True):
-        self.user, self.configured, self.codes = user, configured, []
+        self.user, self.configured, self.codes, self.asked_repo = user, configured, [], []
 
-    def authorize_url(self, state):
+    def authorize_url(self, state, repo=False):
         if not self.configured:
             raise NotConfigured("설정 없음")
+        self.asked_repo.append(repo)
         return f"https://github.com/login/oauth/authorize?state={state}"
 
     async def profile(self, code):
         self.codes.append(code)
         if code == "bad":
             raise LoginFailed("실패")
-        return Profile("github", self.user, "영", TOKEN)
+        # 비공개 저장소 연결을 요청한 로그인에서만 GitHub가 repo 권한을 준다고 가정한다
+        return Profile("github", self.user, "영", TOKEN, repo_access=bool(self.asked_repo and self.asked_repo[-1]))
 
 
 @pytest.fixture
@@ -56,8 +58,8 @@ def site(tmp_path):
         auth._sessions.clear()
 
 
-def log_in(client, code="good"):
-    started = client.get("/api/auth/github/login", follow_redirects=False)
+def log_in(client, code="good", repo=False):
+    started = client.get("/api/auth/github/login" + ("?repo=1" if repo else ""), follow_redirects=False)
     state = parse_qs(urlparse(started.headers["location"]).query)["state"][0]
     return client.get(f"/api/auth/github/callback?code={code}&state={state}", follow_redirects=False)
 
@@ -73,12 +75,23 @@ def test_login_sets_a_session_and_me_never_shows_the_token(site):
         assert done.headers["location"] == "http://localhost:3000/"
         assert auth.SESSION_COOKIE in done.cookies and TOKEN not in done.headers["set-cookie"]
         me = client.get("/api/me")
-        assert me.json() == {"id": "github:1", "name": "영", "provider": "github", "githubRepoAccess": True,
+        assert me.json() == {"id": "github:1", "name": "영", "provider": "github", "githubRepoAccess": False,
                                  "admin": False}
         assert TOKEN not in me.text and TOKEN not in repr(auth.read_session(client.cookies[auth.SESSION_COOKIE]))
 
         assert client.post("/api/auth/logout").status_code == 204
         assert client.get("/api/me").status_code == 401 and auth._sessions == {}
+
+
+def test_private_repository_access_is_asked_only_when_connecting(site):
+    provider, _ = site
+    with TestClient(app) as client:
+        log_in(client)
+        assert provider.asked_repo == [False] and client.get("/api/me").json()["githubRepoAccess"] is False
+        # 비공개 저장소 연결: 로그인한 상태에서 repo=1로 다시 로그인하면 권한이 생긴다
+        log_in(client, repo=True)
+        assert provider.asked_repo == [False, True] and client.get("/api/me").json()["githubRepoAccess"] is True
+        assert len(auth._sessions) == 1
 
 
 @pytest.mark.parametrize("query", ["code=good&state=wrong", "state=x", "code=bad&state={state}"])
@@ -121,17 +134,23 @@ def test_expired_session_is_logged_out(site):
 def test_github_oauth_exchanges_the_code_and_reads_the_user():
     seen = []
 
+    granted = {"access_token": TOKEN, "scope": "read:user"}
+
     def handler(request):
         seen.append(request)
         if request.url.host == "github.com":
-            return httpx.Response(200, json={"access_token": TOKEN})
+            return httpx.Response(200, json=granted)
         return httpx.Response(200, json={"id": 7, "login": "young", "name": None})
 
     oauth = GitHubOAuth("id", "secret", "http://localhost:8000/api/auth/github/callback", httpx.MockTransport(handler))
     query = parse_qs(urlparse(oauth.authorize_url("s1")).query)
-    assert query["state"] == ["s1"] and query["scope"] == ["read:user repo"]
+    assert query["state"] == ["s1"] and query["scope"] == ["read:user"]
+    assert parse_qs(urlparse(oauth.authorize_url("s1", repo=True)).query)["scope"] == ["read:user repo"]
     profile = asyncio.run(oauth.profile("c1"))
-    assert (profile.user_id, profile.name, profile.token) == ("github:7", "young", TOKEN)
+    assert (profile.user_id, profile.name, profile.token, profile.repo_access) == ("github:7", "young", TOKEN, False)
+    # 권한은 요청한 것이 아니라 GitHub가 실제로 준 scope로 판단한다
+    granted["scope"] = "repo,read:user"
+    assert asyncio.run(oauth.profile("c2")).repo_access is True
     assert TOKEN not in repr(profile)
     assert b"code=c1" in seen[0].content and seen[1].headers["authorization"] == f"Bearer {TOKEN}"
 

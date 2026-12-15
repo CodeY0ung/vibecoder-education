@@ -28,6 +28,7 @@ class Profile:
     provider_id: str
     name: str
     token: str = field(repr=False)  # 저장소를 읽는 토큰. 응답과 로그에 넣지 않는다
+    repo_access: bool = False  # 토큰에 비공개 저장소를 읽는 권한(GitHub repo)이 있는지
 
     @property
     def user_id(self) -> str:
