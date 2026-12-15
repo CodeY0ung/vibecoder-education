@@ -114,10 +114,20 @@ export function App() {
       window.history.replaceState(null, "", window.location.pathname + "#/login");
       setHash("#/login");
     }
+    // 세션이 끝났거나 다른 사람이 로그인했으면, 앞사람이 로그인한 채 저장한 비공개 프로젝트를 지운다
+    const forgetOthers = (keep: string | null) => {
+      if (restored?.meta && deletePrivateProjects(keep).includes(restored.meta.id)) {
+        openProject(null);
+        setOpened(null);
+        setInterview([]);
+        window.location.hash = "";
+      }
+    };
     // 세션 쿠키가 있으면 로그인된 상태다. 401이면 손님으로 둔다
     api<Me>("/api/me")
       .then((me) => {
-        setUser({ nickname: me.name, provider: me.provider, admin: me.admin, repoAccess: me.githubRepoAccess });
+        forgetOthers(me.id);
+        setUser({ id: me.id, nickname: me.name, provider: me.provider, admin: me.admin, repoAccess: me.githubRepoAccess });
         // 가입할 때 고른 선택 동의를 로그인이 끝난 뒤에 저장한다
         const pending = sessionStorage.getItem(PENDING_CONSENT);
         sessionStorage.removeItem(PENDING_CONSENT);
@@ -126,7 +136,8 @@ export function App() {
           : api<Consent>("/api/me/consent");
       })
       .then(setConsent)
-      .catch(() => {});
+      // 서버에 닿지 못한 경우에는 지우지 않는다
+      .catch((error: { status?: number }) => error.status === 401 && forgetOthers(null));
     return () => window.removeEventListener("hashchange", sync);
   }, []);
 
@@ -188,7 +199,7 @@ export function App() {
     const { map, interview, shareable, meta } = result;
     setStore(keep && shareable);
     // 실제 분석 결과만 저장한다. 개발용 파일(id 없음)은 이번 탭에서만 연다
-    setSaveFailed(!!meta && !saveProject(result));
+    setSaveFailed(!!meta && !saveProject(result, user?.id ?? null));
     setOpened(meta);
     setCurrentProject(meta?.id ?? null);
     setKnownAt(meta ? knownKey(meta.id) : KEY);
@@ -197,7 +208,7 @@ export function App() {
     setInterview(interview);
     setInterviewed(false);
     go([]);
-  }, [go]);
+  }, [go, user]);
 
   if (hash === null) return null;
   const account = user ? <UserMenu user={user} onLogout={logout} onLeave={leave} consent={consent} onConsent={setConsent} /> : <a className="head-login" href="#/login">로그인</a>;

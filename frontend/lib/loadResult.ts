@@ -28,7 +28,8 @@ function isNode(v: unknown, depth: number): v is MapNode {
 }
 
 /** 브라우저에 저장할 때 쓰는 분석 정보. 개발용 파일처럼 id가 없으면 저장하지 않는다 */
-export type SavedMeta = { id: string; name: string; createdAt: string; private: boolean; type: "github" | "zip" };
+// owner: 로그인한 채 저장한 비공개 프로젝트의 사용자 id. 그 세션이 끝나면 지운다
+export type SavedMeta = { id: string; name: string; createdAt: string; private: boolean; type: "github" | "zip"; owner?: string };
 
 /** shareable: 공개 저장소라서, 사용자가 동의했다면 질문과 답변을 보관해도 되는지 */
 export type Result = { map: MapNode; interview: InterviewItem[]; shareable: boolean; meta: SavedMeta | null };

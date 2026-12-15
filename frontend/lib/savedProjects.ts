@@ -18,9 +18,12 @@ function read<T>(key: string, fallback: T): T {
 export const listProjects = (): SavedMeta[] => read<SavedMeta[]>(LIST, []);
 
 /** 저장 공간이 모자라면 false. 화면은 저장 없이 계속 연다 */
-export function saveProject(result: Result): boolean {
-  const meta = result.meta;
-  if (!meta) return false;
+export function saveProject(result: Result, user: string | null = null): boolean {
+  if (!result.meta) return false;
+  const before = listProjects().find((p) => p.id === result.meta!.id);
+  // 처음 저장할 때의 주인을 유지한다
+  const owner = before ? before.owner : result.meta.private && user ? user : undefined;
+  const meta: SavedMeta = { ...result.meta, owner };
   const analysis = {
     id: meta.id, createdAt: meta.createdAt,
     source: { type: meta.type, name: meta.name, private: meta.private },
@@ -56,9 +59,10 @@ export function deleteProject(id: string): void {
   if (currentProject() === id) setCurrentProject(null);
 }
 
-/** 로그아웃·탈퇴: 공용 컴퓨터에 비공개 코드가 남지 않게 한다 */
-export function deletePrivateProjects(): string[] {
-  const ids = listProjects().filter((p) => p.private).map((p) => p.id);
+/** 로그아웃·탈퇴: 공용 컴퓨터에 비공개 코드가 남지 않게 한다. keep을 주면 다른 사람(세션이 끝난 사람)이 저장한 것만 지운다 */
+export function deletePrivateProjects(keep?: string | null): string[] {
+  const gone = (p: SavedMeta) => (keep === undefined ? p.private : p.private && !!p.owner && p.owner !== keep);
+  const ids = listProjects().filter(gone).map((p) => p.id);
   ids.forEach(deleteProject);
   return ids;
 }

@@ -14,7 +14,8 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    throw new Error(typeof body?.detail === "string" ? body.detail : `요청이 실패했어요 (${response.status}).`);
+    const message = typeof body?.detail === "string" ? body.detail : `요청이 실패했어요 (${response.status}).`;
+    throw Object.assign(new Error(message), { status: response.status });
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;

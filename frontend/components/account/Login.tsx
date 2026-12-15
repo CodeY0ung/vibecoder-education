@@ -10,7 +10,7 @@ import { ConsentFields } from "./ConsentFields";
 export const PENDING_CONSENT = "vibeon-consent-pending";
 
 // repoAccess: GitHub 비공개 저장소를 읽는 권한을 연결했는지
-export type User = { nickname: string; provider: string; admin: boolean; repoAccess: boolean };
+export type User = { id: string; nickname: string; provider: string; admin: boolean; repoAccess: boolean };
 
 // ready: 서버가 지원하는 로그인
 const PROVIDERS = [
