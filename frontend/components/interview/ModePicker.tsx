@@ -15,6 +15,8 @@ export function ModePicker({
   real,
   locked,
   begin,
+  only,
+  everything,
 }: {
   mode: Mode;
   setMode: (m: Mode) => void;
@@ -26,6 +28,9 @@ export function ModePicker({
   /** 내 프로젝트인데 로그인하지 않았으면 시작 대신 로그인 안내를 보인다 */
   locked: boolean;
   begin: () => void;
+  /** 오답노트 질문만 연습할 때 그 질문 수. 0이면 전체에서 고른다 */
+  only: number;
+  everything: () => void;
 }) {
   return (
     <div className="iv-pick">
@@ -84,12 +89,21 @@ export function ModePicker({
         </div>
       ) : (
       <div className="iv-row actions">
-        <b style={{ fontSize: ".95rem" }}>질문 수</b>
-        <div className="iv-seg">
-          {counts.map((n) => (
-            <button key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}개</button>
-          ))}
-        </div>
+        {only ? (
+          <>
+            <b style={{ fontSize: ".95rem" }}>오답노트 질문 {only}개로 연습해요</b>
+            <button className="link" style={{ fontSize: ".88rem" }} onClick={everything}>전체 질문으로 바꾸기</button>
+          </>
+        ) : (
+          <>
+            <b style={{ fontSize: ".95rem" }}>질문 수</b>
+            <div className="iv-seg">
+              {counts.map((n) => (
+                <button key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}개</button>
+              ))}
+            </div>
+          </>
+        )}
         <span style={{ flex: 1 }} />
         <button className="primary iv-go" onClick={begin}>면접 시작 →</button>
       </div>
