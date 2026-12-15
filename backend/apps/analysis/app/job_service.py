@@ -105,7 +105,7 @@ class JobService:
     # 접수
 
     async def submit_repository(
-        self, url: str, logged_in: bool, client: str = "local", user: str | None = None, token: str | None = None
+        self, url: str, logged_in: bool, client: str | tuple[str, ...] = "local", user: str | None = None, token: str | None = None
     ) -> Job:
         repository = parse_repository_url(url)
         self._rate.check(client, self._clock())
@@ -119,13 +119,13 @@ class JobService:
         self._enqueue(job)
         return job
 
-    def reserve_upload(self, client: str = "local") -> tuple[str, Path]:
+    def reserve_upload(self, client: str | tuple[str, ...] = "local") -> tuple[str, Path]:
         """업로드를 받기 전에 자리와 폴더를 잡는다. 끝나면 submit_upload나 discard를 부른다."""
         self._rate.check(client, self._clock())
         job_id = self._reserve()
         return job_id, self._workspace.create(job_id) / ARCHIVE_NAME
 
-    async def submit_upload(self, job_id: str, name: str, client: str = "local") -> Job:
+    async def submit_upload(self, job_id: str, name: str, client: str | tuple[str, ...] = "local") -> Job:
         folder = self._workspace.create(job_id)
         collection = await self._extract(folder, strip_root=False)
         job = Job(id=job_id, source_name=name, repository=None, collection=collection)
@@ -246,7 +246,7 @@ class JobService:
             proven=sum(1 for step in steps if not step.inferred),
             questions=len(root.questions) + sum(len(feature.questions) for feature in root.children or ()),
         )
-        self._tags(root, job.collection.files if job.collection else ())
+        self._tags(root, job.collection.files if job.collection else (), source.private)
 
     async def _collect(self, job: Job) -> Collection:
         if job.repository is None:
@@ -306,9 +306,10 @@ class JobService:
         for extension, count in others.most_common(20):
             self._recorder.record("repo_ext_other", ext=extension, files=count)
 
-    def _tags(self, root: MapNode, files: tuple[str, ...]) -> None:
+    def _tags(self, root: MapNode, files: tuple[str, ...], private: bool) -> None:
         """지도에 적힌 기술 이름. 파일 이름처럼 보이는 것은 뺀다."""
-        if self._recorder is None:
+        # 비공개 프로젝트의 지도에는 프로젝트 이름이 기술 이름처럼 적힐 수 있어 남기지 않는다
+        if self._recorder is None or private:
             return
         names = {name.rsplit("/", 1)[-1].lower() for name in files}
         texts = [root.tech] + [part.tech for part in (root.architecture.parts if root.architecture else ())]

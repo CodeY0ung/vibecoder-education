@@ -77,12 +77,11 @@ def _http_error(error: errors.AnalysisError) -> HTTPException:
     return HTTPException(status_code=_STATUS[type(error)], detail=str(error))
 
 
-def _client(request: Request, user: CurrentUser | None) -> str:
-    # 로그인했으면 계정별로, 아니면 주소별로 센다. 같은 와이파이를 쓰는 사람끼리 한도를 나눠 쓰지 않게
-    if user:
-        return f"user:{user.id}"
+def _client(request: Request, user: CurrentUser | None) -> tuple[str, ...]:
     # 프록시 뒤에서는 uvicorn이 실제 주소를 넣어 주어야 한다 (--proxy-headers)
-    return request.client.host if request.client else "unknown"
+    address = request.client.host if request.client else "unknown"
+    # 로그인했으면 계정과 주소를 둘 다 센다. 계정을 여러 개 만들어 한도를 늘리지 못하게
+    return (address, f"user:{user.id}") if user else (address,)
 
 
 def _response(service: JobService, job: Job) -> AnalysisJobResponse:

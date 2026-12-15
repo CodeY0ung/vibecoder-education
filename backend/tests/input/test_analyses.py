@@ -25,6 +25,7 @@ from apps.analysis.domain.errors import (
     LimitExceeded,
     LoginRequired,
     QueueFull,
+    RateLimited,
     RepositoryNotFound,
     UpstreamFailed,
 )
@@ -379,19 +380,40 @@ def test_bad_url_and_unknown_job(api):
     assert client.get("/api/analyses/none").status_code == 404
 
 
-def test_logged_in_users_are_limited_per_account_not_per_address(tmp_path):
+def test_logged_in_users_are_limited_by_account_and_address(tmp_path):
     from core.auth import CurrentUser, get_current_user
 
     service, _ = make_service(tmp_path, limits=replace(Limits(), analyses_per_client_hour=1, analyses_total_hour=100))
     app.dependency_overrides[get_job_service] = lambda: service
+    login = lambda name: app.dependency_overrides.__setitem__(  # noqa: E731
+        get_current_user, lambda: CurrentUser(id=f"github:{name}", github_token=None)
+    )
     try:
         with TestClient(app) as client:
-            for name in ("a", "b"):  # 같은 주소에서 서로 다른 계정은 따로 센다
-                app.dependency_overrides[get_current_user] = lambda name=name: CurrentUser(id=f"github:{name}", github_token=None)
-                assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 202
-            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
-            del app.dependency_overrides[get_current_user]  # 로그인하지 않은 요청은 주소로 센다
+            login("a")
             assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 202
+            login("b")  # 같은 주소에서 계정만 바꿔도 한도가 늘지 않는다
             assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
+            del app.dependency_overrides[get_current_user]
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
+        service._rate.check(("other-address",), service._clock())  # 다른 주소라도 같은 계정이면 막힌다
+        with pytest.raises(RateLimited):
+            service._rate.check(("other-address", "user:github:a"), service._clock())
     finally:
         app.dependency_overrides.clear()
+
+@pytest.mark.parametrize("private, expected", [(False, ["Flask", "SecretApp"]), (True, [])])
+def test_tech_names_are_not_recorded_for_private_projects(tmp_path, private, expected):
+    from apps.analysis.domain.map import MapNode, Position
+
+    recorded = []
+
+    class Recorder:
+        def record(self, kind, **props):
+            recorded.append(props["tag"])
+
+    service, _ = make_service(tmp_path)
+    service._recorder = Recorder()
+    root = MapNode(id="root", name="x", tech="Flask, SecretApp", summary="", pitch="", pos=Position(x=50, y=50))
+    service._tags(root, (), private)
+    assert recorded == expected
