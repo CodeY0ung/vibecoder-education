@@ -73,7 +73,7 @@ export function Report({
           );
         })}
       </ol>
-      <div>
+      <div style={{ display: "flex", justifyContent: "flex-end" }}>
         <button className="iv-go" onClick={again}>다시 면접 보기</button>
       </div>
     </div>

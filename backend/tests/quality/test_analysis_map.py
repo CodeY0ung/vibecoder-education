@@ -488,13 +488,15 @@ def test_steps_carry_their_side_and_segments_their_ends(tmp_path):
     assert all(s["fromSide"] == "client" and "toSide" not in s for s in feature["segments"])  # 모르는 칸은 뺀다
 
 
-def test_questions_are_off_by_default_and_the_map_is_still_valid(tmp_path):
+def test_questions_can_be_turned_off_and_the_map_is_still_valid(tmp_path):
     for name, text in SOURCES.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
     client = FakeLlm()
-    root, interview = asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+    root, interview = asyncio.run(
+        MapBuilder(LlmGateway(client, 200_000, 4, 10), questions=False).build(tmp_path, outline, "demo")
+    )
     assert not [r for r in client.requests if r.feature == "questions"]  # 질문을 만드는 호출이 없다
     assert interview == () and root.questions == () and root.children[0].questions == ()
     # 질문이 없어도 단계와 기능의 근거 판정은 그대로다
