@@ -115,9 +115,16 @@ class IntroRequest(ApiModel):
     role: str = ""
 
 
+class IntroLineSchema(_Out):
+    text: str
+    purpose: str
+    sources: list[str]
+    traced: bool
+
+
 class IntroResponse(_Out):
-    one_minute: str
-    three_minute: str
+    one_minute: list[IntroLineSchema]
+    three_minute: list[IntroLineSchema]
     to_confirm: list[str]
 
 

@@ -1,8 +1,8 @@
 "use client";
 // 면접 준비의 1분·3분 소개. 윤성혜 담당. 서버 형식은 docs/specs/api-interview.md의 POST /api/interview/intro
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { IntroRequest, IntroResponse, MapNode } from "@/lib/types";
+import type { IntroLine, IntroRequest, IntroResponse, MapNode } from "@/lib/types";
 
 const WAIT_MS = 45000;
 const ROLE_MAX = 300;
@@ -15,12 +15,189 @@ const part = (n: MapNode) => ({ name: n.name, tech: n.tech, summary: n.summary, 
 const muted = { color: "var(--muted)", fontSize: ".92rem" } as const;
 const gap = { marginTop: "1.2rem", marginBottom: ".4rem" } as const;
 
+type Length = "one" | "three";
+const LENGTHS: { key: Length; name: string }[] = [{ key: "one", name: "1분 소개" }, { key: "three", name: "3분 소개" }];
+
+const end = (s: string) => (/[.!?。]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
+const sentences = (s: string) => s.split(/(?<=[.!?。])\s+/).map((x) => x.trim()).filter(Boolean);
+const line = (text: string, purpose: string, sources: string[]): IntroLine => ({ text, purpose, sources, traced: sources.length > 0 });
+
+/** 만들기 전에 보여 줄 예시. LLM을 부르지 않고 분석 결과를 이어 붙여서, 문장마다 출처를 정확히 안다 */
+export function exampleIntro(project: MapNode): IntroResponse {
+  const base = project.pitch?.trim() || project.summary;
+  const one = sentences(base).map((text, i) =>
+    line(
+      text,
+      i === 0
+        ? "무엇을 만들었는지 한 줄로 말해 면접관의 첫인상을 정합니다."
+        : "1분 소개의 흐름(만든 이유, 핵심 기술, 결과)을 이어 가며 더 묻고 싶은 지점을 남깁니다.",
+      ["프로젝트 전체 · 설명"]
+    )
+  );
+  const features = (project.children ?? []).slice(0, 4);
+  const rest: IntroLine[] = [];
+  if (features.length > 0) {
+    rest.push(line(
+      `구조를 보면 ${features.map((f) => f.name).join(", ")} 기능으로 나뉩니다.`,
+      "전체 구조를 먼저 보여 줘서, 뒤에 나올 기능 설명을 어디에 놓고 들으면 되는지 알려 줍니다.",
+      ["프로젝트 전체 · 기능 목록"]
+    ));
+  }
+  if (project.why) {
+    rest.push(line(
+      `전체는 ${project.why.choice} 방식으로 만들었고, ${end(`대안으로는 ${project.why.alternative}도 있었습니다`)}`,
+      "기술 이름만이 아니라 고른 이유와 대안을 보여 줘서 \"왜 그 기술을 썼나요\" 질문에 미리 답합니다.",
+      ["프로젝트 전체 · 선택·대안"]
+    ));
+  }
+  for (const f of features) {
+    const where = `기능 "${f.name}"`;
+    rest.push(line(`${f.name} 기능은 ${end(f.summary)}`, "기능이 무슨 일을 하는지 쉬운 말로 설명해 비개발자 면접관도 따라오게 합니다.", [`${where} · 하는 일`]));
+    if (f.why) {
+      rest.push(line(
+        `여기서는 ${f.why.choice} 방식을 골랐고, 대안으로는 ${end(`${f.why.alternative}도 있었습니다`)}`,
+        "기술 선택의 이유와 대안을 함께 말해, 고민해서 골랐다는 것을 보여 줍니다.",
+        [`${where} · 선택·대안`]
+      ));
+      rest.push(line(`한계도 있습니다. ${end(f.why.limit)}`, "한계를 먼저 말해 문제를 스스로 알고 있음을 보여 주고, 개선 계획 질문으로 이어지게 합니다.", [`${where} · 한계`]));
+    }
+  }
+  rest.push(line(
+    "(확인 필요) 가장 어려웠던 문제와 해결 과정은 직접 채워 주세요.",
+    "3분 소개의 핵심인 어려웠던 점과 해결 과정은 분석만으로는 알 수 없어 본인 경험으로 채워야 합니다.",
+    []
+  ));
+  return { oneMinute: one, threeMinute: [...one, ...rest], toConfirm: [] };
+}
+
+type Tip = { line: IntroLine; left: number; top: number; above: boolean };
+const TIP_WIDTH = 360;
+
+/** 문장마다 마우스를 올리거나 키보드로 초점을 주면, 글자를 밀지 않고 위에 뜨는 근거 말풍선을 보여 준다 */
+function Lines({ lines, id }: { lines: IntroLine[]; id: string }) {
+  const [tip, setTip] = useState<Tip | null>(null);
+  const [active, setActive] = useState(-1);
+
+  useEffect(() => {
+    if (!tip) return;
+    const hide = () => { setTip(null); setActive(-1); };
+    window.addEventListener("scroll", hide, true);
+    window.addEventListener("resize", hide);
+    return () => { window.removeEventListener("scroll", hide, true); window.removeEventListener("resize", hide); };
+  }, [tip]);
+
+  function show(i: number, el: HTMLElement) {
+    const boxes = el.getClientRects();
+    const first = boxes[0] ?? el.getBoundingClientRect();
+    const last = boxes[boxes.length - 1] ?? first;
+    const above = first.top > 200;
+    setActive(i);
+    setTip({
+      line: lines[i],
+      left: Math.max(8, Math.min(first.left, window.innerWidth - TIP_WIDTH - 8)),
+      top: above ? first.top - 8 : last.bottom + 8,
+      above,
+    });
+  }
+  const hide = () => { setTip(null); setActive(-1); };
+
+  return (
+    <>
+      <p className="pitch">
+        {lines.map((l, i) => (
+          <span key={i}>
+            <span
+              tabIndex={0}
+              aria-describedby={active === i ? `${id}-tip` : undefined}
+              onMouseEnter={(e) => show(i, e.currentTarget)}
+              onMouseLeave={hide}
+              onFocus={(e) => show(i, e.currentTarget)}
+              onBlur={hide}
+              style={{
+                borderRadius: 4,
+                cursor: "help",
+                background: active === i ? "var(--mark-soft)" : undefined,
+                boxShadow: active === i ? "0 0 0 2px var(--mark-soft)" : undefined,
+                color: l.traced ? undefined : "var(--bad)",
+              }}
+            >
+              {l.text}
+            </span>
+            {i < lines.length - 1 ? " " : ""}
+          </span>
+        ))}
+      </p>
+      {tip && (
+        <div
+          id={`${id}-tip`}
+          role="tooltip"
+          style={{
+            position: "fixed",
+            left: tip.left,
+            top: tip.top,
+            transform: tip.above ? "translateY(-100%)" : undefined,
+            width: TIP_WIDTH,
+            maxWidth: "calc(100vw - 16px)",
+            zIndex: 50,
+            pointerEvents: "none",
+            background: "var(--inverse)",
+            color: "var(--on-inverse)",
+            borderRadius: 10,
+            padding: ".75rem .9rem",
+            fontSize: ".85rem",
+            lineHeight: 1.6,
+            boxShadow: "0 8px 24px rgb(0 0 0 / .25)",
+          }}
+        >
+          <b style={{ display: "block", color: "var(--mark-on-inverse)", fontSize: ".8rem" }}>왜 필요한 문장인가</b>
+          {tip.line.purpose || "설명이 없습니다."}
+          <b style={{ display: "block", color: "var(--mark-on-inverse)", fontSize: ".8rem", marginTop: ".45rem" }}>어디서 왔나</b>
+          {tip.line.traced ? tip.line.sources.join(" · ") : tip.line.sources.length > 0
+            ? `${tip.line.sources.join(" · ")} (그 밖의 출처는 확인 안 됨)`
+            : "출처 확인 안 됨: 분석 결과에 근거가 없어 직접 확인해야 하는 문장입니다."}
+        </div>
+      )}
+    </>
+  );
+}
+
+function Pick({ value, onChange }: { value: Length; onChange: (v: Length) => void }) {
+  return (
+    <div role="group" aria-label="소개 길이" style={{ display: "inline-flex", border: "2px solid var(--ink)", borderRadius: 8, overflow: "hidden", marginTop: "1.2rem" }}>
+      {LENGTHS.map((l) => (
+        <button
+          key={l.key}
+          type="button"
+          aria-pressed={value === l.key}
+          onClick={() => onChange(l.key)}
+          style={{
+            border: 0,
+            borderRadius: 0,
+            padding: ".4rem 1rem",
+            font: "inherit",
+            fontWeight: 700,
+            fontSize: ".9rem",
+            cursor: "pointer",
+            background: value === l.key ? "var(--accent)" : "var(--paper)",
+            color: value === l.key ? "var(--on-accent)" : "var(--ink)",
+          }}
+        >
+          {l.name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function Intro({ project }: { project: MapNode }) {
   const kept = saved.get(project.id + project.name);
   const [role, setRole] = useState(kept?.role ?? "");
   const [intro, setIntro] = useState<IntroResponse | null>(kept?.intro ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [length, setLength] = useState<Length>("one");
+
+  const example = exampleIntro(project);
 
   async function make() {
     const stop = new AbortController();
@@ -81,12 +258,11 @@ export function Intro({ project }: { project: MapNode }) {
       </p>
       {error && <p className="error" role="alert">{error}</p>}
 
+      <Pick value={length} onChange={setLength} />
       {intro ? (
         <>
-          <h3 style={gap}>1분 소개</h3>
-          <p className="pitch">{intro.oneMinute}</p>
-          <h3 style={gap}>3분 소개</h3>
-          <p className="pitch">{intro.threeMinute}</p>
+          <h3 style={gap}>{length === "one" ? "1분 소개" : "3분 소개"}</h3>
+          <Lines id="intro-made" lines={length === "one" ? intro.oneMinute : intro.threeMinute} />
           {intro.toConfirm.length > 0 && (
             <>
               <h3 style={gap}>확인 필요</h3>
@@ -99,8 +275,16 @@ export function Intro({ project }: { project: MapNode }) {
         </>
       ) : (
         <>
-          <h3 style={gap}>분석에서 만든 1분 소개</h3>
-          <p className="pitch">{project.pitch}</p>
+          <h3 style={gap}>
+            {length === "one" ? "1분 소개" : "3분 소개"}
+            <span style={{ display: "inline-block", marginLeft: ".5rem", padding: "0 .55rem", borderRadius: 999, fontSize: ".75rem", fontWeight: 800, verticalAlign: ".15em", background: "var(--mark-soft)", border: "1px solid var(--mark-line)", color: "var(--ink)" }}>
+              예시
+            </span>
+          </h3>
+          <Lines id="intro-example" lines={length === "one" ? example.oneMinute : example.threeMinute} />
+          <p style={{ ...muted, marginTop: ".8rem", background: "var(--soft)", borderRadius: 8, padding: ".6rem .8rem" }}>
+            예시는 분석 결과를 이어 붙여 만든 글입니다. 역할을 적고 만들면 내 프로젝트에 맞춘 소개가 만들어집니다. 문장에 마우스를 올리면 왜 필요한 문장인지와 출처가 보입니다.
+          </p>
         </>
       )}
     </section>
