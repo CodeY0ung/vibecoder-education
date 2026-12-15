@@ -202,8 +202,8 @@ export function App() {
         <a className="brand" href="#">바이브온</a>
         <nav>
           <a href={mapHash([])} aria-current={view === "map" || view === "erd" || view === "flow" ? "page" : undefined}>지도</a>
+          <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 준비</a>
           {canInterview && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
-          <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 전 요약</a>
         </nav>
         {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
         <span className="score">
