@@ -6,7 +6,7 @@ import asyncio
 import logging
 import re
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 from typing import Any, TypeVar
@@ -90,7 +90,10 @@ class MapBuilder:
         try:
             share = rules.question_share(len(features))
             traced = await asyncio.gather(
-                *(self._feature(f, outline, found, links, texts, share, report) for f in features)
+                *(
+                    self._feature(f, outline, found, links, texts, share, report, tuple(o.name for o in features if o is not f))
+                    for f in features
+                )
             )
             counts = Counter(verdict for _, _, verdict in report)
             # 숫자만 남긴다. 코드와 설명은 남기지 않는다
@@ -226,7 +229,7 @@ class MapBuilder:
 
     async def _feature(
         self, feature: _Feature, outline: Outline, found: tuple[Candidate, ...], links: tuple[Link, ...],
-        texts: Mapping[str, str], share: int, report: list[tuple[str, str, str]],
+        texts: Mapping[str, str], share: int, report: list[tuple[str, str, str]], others: tuple[str, ...] = (),
     ) -> tuple[rules.MapNode, rules.InterviewItem | None] | None:
         bundle = neighbourhood(feature.starts, outline, found, links, texts, TRACE_CHARS)
         inside = {c.id for c in bundle}
@@ -254,7 +257,8 @@ class MapBuilder:
             # 설명과 질문은 같은 단계 목록만 보므로 함께 부른다
             (talk, grounded), (questions, items), (verdicts, rewritten) = await asyncio.gather(
                 self._grounded_talk(about, described),
-                self._questions(feature.id, (feature.id,), about, share, 1, ()),
+                # 기능별 질문은 동시에 만들어 서로를 볼 수 없다. 다른 기능 이름을 넘겨 공통 주제가 겹치지 않게 한다
+                self._questions(feature.id, (feature.id,), about + _elsewhere(others), share, 1, ()),
                 self._check(children, "\n".join(texts[path] for path in {c.path for c in bundle})),
             )
             report.extend((feature.id, step, verdict) for step, verdict in verdicts.items())
@@ -267,7 +271,7 @@ class MapBuilder:
             grounds: tuple[rules.Evidence, ...] = ()
             if len(proven) >= rules.PROVEN_SHARE * len(children):
                 grounds = tuple(dict.fromkeys(_evidence(c) for c in children if c.id in proven))
-                questions = tuple(replace(q, evidence=grounds, inferred=False) for q in questions)
+                questions = tuple(_ground(q, [c for c in children if c.id in proven]) for q in questions)
         except LlmFailed as error:  # 한 기능이 실패해도 나머지 지도는 만든다
             logger.warning("feature failed: %s", error)  # 우리가 만든 안내 문장이라 코드가 섞이지 않는다
             report.append((feature.id, "", FEATURE_FAILED))
@@ -446,13 +450,51 @@ class MapBuilder:
         # 소개와 전체 질문은 기능 설명으로 만들었다. 기능이 대부분 확인됐을 때만 확인된 것으로 본다
         proven = tuple(f.evidence[0] for f in features if f.evidence and not f.inferred)
         grounds = proven if len(proven) >= rules.PROVEN_SHARE * len(features) else ()
-        questions = tuple(replace(q, evidence=grounds, inferred=False) for q in questions) if grounds else questions
+        if grounds:  # 질문마다 그 답변이 기대는 단계의 근거만 붙인다
+            steps = [s for f in features if f.evidence and not f.inferred for s in f.children or () if not s.inferred]
+            questions = tuple(_ground(q, steps) for q in questions)
         return rules.MapNode(
             id="root", name=name, tech=talk["tech"], summary=talk["summary"],
             pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]) + f"\n\n{rules.INTRO_BLANK}",
             pos=rules.Position(50, 50), why=rules.Why(**talk["why"]), children=tuple(features), questions=questions,
             evidence=grounds or None, inferred=not grounds,
         ), items
+
+
+def _elsewhere(others: tuple[str, ...]) -> str:
+    if not others:
+        return ""
+    listed = "\n".join(f"- {name}" for name in others)
+    return (
+        "\n\n## 다른 기능 (따로 질문을 만든다)\n" + listed
+        + "\n로그인, 입력 검증, 동시 요청처럼 여러 기능에 걸친 주제는 이 기능에만 있는 코드일 때만 묻는다."
+    )
+
+
+# 질문 글에서 코드 이름을 찾는다. 코드에도 흔히 나오는 일반 낱말은 근거를 가르지 못해 뺀다
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]{2,}")
+_COMMON = frozenset(
+    "api json http https url get post put patch delete null none true false the and for with from data "
+    "id ids key value error errors user users request response server client db sql html css async await "
+    "return function const let var new class this self def import export".split()
+)
+
+
+def _code_names(step: rules.MapNode) -> set[str]:
+    code = step.code
+    if code is None:
+        return set()
+    return {n.lower() for n in _NAME.findall(f"{code.path}\n{code.source}")}
+
+
+def _ground(question: rules.Question, steps: Sequence[rules.MapNode]) -> rules.Question:
+    """질문과 모범 답변에 나온 코드 이름이나 단계 이름이 있는 단계의 근거만 붙인다. 없으면 추정이다."""
+    text = f"{question.q}\n{question.strong}"
+    names = {n.lower() for n in _NAME.findall(text)} - _COMMON
+    hits = tuple(
+        dict.fromkeys(_evidence(s) for s in steps if names & _code_names(s) or (len(s.name) >= 3 and s.name in text))
+    )[:3]
+    return replace(question, evidence=hits or None, inferred=not hits)
 
 
 def _evidence(step: rules.MapNode) -> rules.Evidence:

@@ -85,7 +85,7 @@ def question_answer(prompt):
     kind = "전체" if "프로젝트 전체" in prompt else "기능"
     point = {"label": "핵심", "why": "이유", "follow": "꼬리", "keywords": ["Row Lock", "잠금", " "]}
     made = [
-        {"q": f"{kind} 질문 {n}?", "weak": "얕은 답", "strong": "좋은 답", "followUp": "" if n == 1 else "이어서?",
+        {"q": f"{kind} 질문 {n}?", "weak": "얕은 답", "strong": "join 함수가 받아 처리한다", "followUp": "" if n == 1 else "이어서?",
          "points": [point, {**point, "label": "둘째"}, {**point, "keywords": []}]}
         for n in range(1, count + 1)
     ]
@@ -502,3 +502,22 @@ def test_questions_can_be_turned_off_and_the_map_is_still_valid(tmp_path):
     # 질문이 없어도 단계와 기능의 근거 판정은 그대로다
     assert not root.children[0].inferred and root.children[0].evidence and not root.inferred
     assert rules.violations(root, interview, with_questions=False) == []
+
+
+def test_each_question_gets_only_the_steps_its_answer_names():
+    from apps.analysis.app.map_builder import _ground
+
+    def step(sid, name, path, source):
+        return rules.MapNode(
+            id=sid, name=name, tech="", summary="", pitch="", pos=rules.Position(50, 50),
+            code=rules.CodeBlock(path, 1, source, ()), evidence=None, inferred=False,
+        )
+
+    steps = [step("s1", "가입 요청", "app/auth.py", "def signup(form):\n    pass"),
+             step("s2", "글 저장", "app/posts.py", "def save_post(data):\n    pass")]
+    asked = rules.Question("q1", "글은 어떻게 저장돼?", "얕음", "save_post가 DB에 넣는다", None)
+    vague = rules.Question("q2", "왜 이 구조야?", "얕음", "API와 data를 나눠서 그렇다", None)
+    by_name = rules.Question("q3", "가입 요청이 실패하면?", "얕음", "오류를 돌려준다", None)
+    assert [e.path for e in _ground(asked, steps).evidence] == ["app/posts.py"]
+    assert _ground(vague, steps).evidence is None and _ground(vague, steps).inferred  # 흔한 낱말만으로는 고르지 않는다
+    assert [e.path for e in _ground(by_name, steps).evidence] == ["app/auth.py"]  # 단계 이름으로도 고른다
