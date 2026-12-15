@@ -17,6 +17,7 @@ import { CSS } from "./look";
 import { useSignedIn } from "./signedIn";
 import { keepNote, recordInterview, showNotes, takePractice } from "./notebook";
 import { allItems, makePoints, recentAsked, rememberAsked } from "./rubric";
+import { newLog, summarize, type CoachLog } from "./coach";
 
 // 면접관 모드는 화상 면접(음성으로 진행)과 채팅 면접 두 가지다. 고른 방식과 자막 설정은 이 브라우저에 기억한다
 const MODE_KEY = "vibeon-interview-mode";
@@ -86,6 +87,8 @@ export function Interview({
   const [captions, setCaptions] = useState(true);
   const [speaking, setSpeaking] = useState(false);
   const [log, setLog] = useState<Entry[]>([]);
+  // 화상 면접에서 브라우저가 잰 목소리·자세 값. 면접을 시작할 때마다 새로
+  const coach = useRef<CoachLog>(newLog());
   const [paused, setPaused] = useState(false);
   const [listenable, setListenable] = useState(false);
   const voice = mode === "video";
@@ -322,6 +325,7 @@ export function Interview({
       setPreparing(false);
     }
     rememberAsked(asked.map((x) => x.q.id));
+    coach.current = newLog();
     setResults([]);
     setLog([]);
     setPaused(false);
@@ -453,7 +457,7 @@ export function Interview({
   else if (phase === "report")
     body = (
       <Report asked={asked} results={results} go={go} again={() => { everything(); setPhase("intro"); }}
-        noted={noted} keep={keep} notes={showNotes} />
+        noted={noted} keep={keep} notes={showNotes} coaching={summarize(coach.current)} />
     );
   else {
     const room = {
@@ -462,7 +466,7 @@ export function Interview({
       onMic: mic, onReplay: again, submit, followUp, next, end, isLast: index + 1 >= count,
       sample: real ? null : (text: string) => { if (voice) pause(); else stopMic(); setDraft(text); },
     };
-    body = voice ? <VideoRoom {...room} captions={captions} setCaptions={showCaptions} /> : <ChatRoom {...room} log={log} listenable={listenable} />;
+    body = voice ? <VideoRoom {...room} captions={captions} setCaptions={showCaptions} coach={coach.current} /> : <ChatRoom {...room} log={log} listenable={listenable} />;
   }
 
   return (
