@@ -97,6 +97,10 @@ class FakeLlm(LlmClient):
         self.requests, self.trace, self.talk, self.architecture = [], trace, talk, architecture
         self.questions = questions
         self.rejected: set[str] = set()  # 근거 판정에서 거부할 단계
+        self.rewrites: dict[str, str] = {}  # 다시 쓰기에서 돌려줄 설명
+        self.accepted_rewrites: set[str] = set()  # 다시 쓴 설명 중 판정을 통과할 것
+        self.unsupported: set[str] = set()  # 기능 설명 중 단계 목록으로 확인되지 않을 문장
+        self.fixed = "단계에 있는 일만 말하는 문장입니다."  # 고쳐 쓰기에서 돌려줄 문장
 
     async def generate(self, request):
         self.requests.append(request)
@@ -111,8 +115,19 @@ class FakeLlm(LlmClient):
         elif request.feature == "questions":
             data = self.questions(request.prompt)
         elif request.feature == "verify":
+            items = re.findall(r"^### (\S+)\n설명: (.*)$", request.prompt, re.M)
+            data = {"results": [
+                {"id": i, "supported": i not in self.rejected or text in self.accepted_rewrites} for i, text in items
+            ]}
+        elif request.feature == "explain-check":
+            items = re.findall(r"^### (\S+)\n(.*)$", request.prompt, re.M)
+            data = {"results": [{"id": i, "supported": text not in self.unsupported} for i, text in items]}
+        elif request.feature == "explain-fix":
             ids = re.findall(r"^### (\S+)$", request.prompt, re.M)
-            data = {"results": [{"id": i, "supported": i not in self.rejected} for i in ids]}
+            data = {"results": [{"id": i, "text": self.fixed} for i in ids]}
+        elif request.feature == "rewrite":
+            ids = re.findall(r"^### (\S+)$", request.prompt, re.M)
+            data = {"results": [{"id": i, "does": self.rewrites[i]} for i in ids if i in self.rewrites]}
         else:
             data = self.talk
         return LlmReply(data=data, input_tokens=10, output_tokens=5)
@@ -123,7 +138,7 @@ def build(tmp_path, client, sources=SOURCES):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(sources)), Event())
-    builder = MapBuilder(LlmGateway(client, 200_000, 4, 10))
+    builder = MapBuilder(LlmGateway(client, 200_000, 4, 10), questions=True)
     return asyncio.run(builder.build(tmp_path, outline, "demo"))[0]
 
 
@@ -133,7 +148,7 @@ def test_fifteen_questions_and_six_interview_items(tmp_path):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
-    root, interview = asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+    root, interview = asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10), questions=True).build(tmp_path, outline, "demo"))
     data = MapNodeSchema.dump(root)
     [feature] = data["children"]
 
@@ -159,7 +174,7 @@ def built(tmp_path, client):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
-    return asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+    return asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10), questions=True).build(tmp_path, outline, "demo"))
 
 
 def test_supported_explanations_get_evidence_and_lose_the_guess_mark(tmp_path):
@@ -186,6 +201,77 @@ def test_one_rejected_step_leaves_the_feature_and_its_questions_as_guesses(tmp_p
     for node in (data, feature, *data["questions"], *feature["questions"]):
         assert node["inferred"] is True and "evidence" not in node
     assert rules.violations(root, _) == []
+
+
+def test_report_counts_why_each_step_was_not_proven(tmp_path):
+    client = FakeLlm()
+    client.rejected = {"s2"}
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    report = []
+    asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10), questions=True).build(tmp_path, outline, "demo", report=report))
+    assert sorted((step, verdict) for _, step, verdict in report) == [
+        ("s1", "proven"), ("s2", "rejected"), ("s3", "proven"),
+    ]
+
+
+def test_rejected_step_rewritten_to_what_the_code_shows_is_proven_after_judging_again(tmp_path):
+    client = FakeLlm()
+    client.rejected = {"s2"}
+    client.rewrites = {"s2": "코드에 보이는 일만 적은 설명."}
+    client.accepted_rewrites = {"코드에 보이는 일만 적은 설명."}
+    report = []
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    root, interview = asyncio.run(
+        MapBuilder(LlmGateway(client, 200_000, 4, 10), questions=True).build(tmp_path, outline, "demo", report=report)
+    )
+    [feature] = root.children
+    step = feature.children[1]
+    assert step.summary == "코드에 보이는 일만 적은 설명." and not step.inferred and step.evidence
+    assert not feature.inferred  # 세 단계가 모두 확인됐다
+    assert sorted((s, v) for _, s, v in report) == [("s1", "proven"), ("s2", "repaired"), ("s3", "proven")]
+    # 다시 판정할 때는 다시 쓴 단계만 보낸다
+    assert [r.prompt.count("### ") for r in client.requests if r.feature == "verify"] == [3, 1]
+    assert rules.violations(root, interview) == []
+
+
+def test_rewrite_that_is_still_not_supported_keeps_the_first_explanation_as_a_guess(tmp_path):
+    client = FakeLlm()
+    client.rejected = {"s2"}
+    client.rewrites = {"s2": "여전히 코드에 없는 이야기."}
+    root, _ = built(tmp_path, client)
+    step = root.children[0].children[1]
+    assert step.summary != "여전히 코드에 없는 이야기." and step.inferred and step.evidence is None
+
+
+def test_feature_explanation_part_not_in_the_steps_is_fixed_and_judged_again(tmp_path):
+    client = FakeLlm()
+    client.unsupported = {"저장 전에 확인합니다."}
+    root, interview = built(tmp_path, client)
+    [feature] = root.children
+    assert "단계에 있는 일만 말하는 문장입니다." in feature.pitch and "저장 전에 확인합니다." not in feature.pitch
+    assert not feature.inferred and feature.evidence
+    # 다시 판정할 때는 고친 부분만 보낸다
+    checks = [r.prompt.split("## 판정할 설명\n")[1] for r in client.requests if r.feature == "explain-check"]
+    assert checks[1] == "### caution\n단계에 있는 일만 말하는 문장입니다."
+    assert rules.violations(root, interview) == []
+
+
+def test_feature_explanation_still_not_in_the_steps_after_fixing_is_a_guess(tmp_path):
+    client = FakeLlm()
+    client.unsupported = {"이 코드는 중복 키 오류를 잡습니다.", "단계에 있는 일만 말하는 문장입니다."}
+    client.talk = {**TALK, "why": {**WHY, "choice": "이 코드는 중복 키 오류를 잡습니다."}}
+    root, interview = built(tmp_path, client)
+    [feature] = root.children
+    assert feature.why.choice == "이 코드는 중복 키 오류를 잡습니다."  # 처음 설명을 그대로 두고
+    assert feature.inferred and feature.evidence is None  # 추정으로 표시한다
+    assert all(not step.inferred for step in feature.children)  # 단계의 판정과는 따로다
+    assert rules.violations(root, interview) == []
 
 
 def test_explanation_naming_code_that_does_not_exist_is_not_sent_for_judging(tmp_path):
@@ -339,7 +425,7 @@ def test_upload_job_ends_done_with_the_analysis(tmp_path):
         workspace = TempWorkspace(tmp_path / "jobs")
         service = JobService(
             None, ZipExtractor(Limits()), OutlineBuilder(TreeSitterParser()), workspace, Limits(),
-            mapper=MapBuilder(LlmGateway(FakeLlm(), 200_000, 4, 10)),
+            mapper=MapBuilder(LlmGateway(FakeLlm(), 200_000, 4, 10), questions=True),
         )
         job_id, archive = service.reserve_upload()
         with zipfile.ZipFile(archive, "w") as file:
@@ -351,7 +437,7 @@ def test_upload_job_ends_done_with_the_analysis(tmp_path):
         return job, workspace.job_ids()
 
     job, folders = asyncio.run(scenario())
-    assert (job.status, job.step, job.error, folders) == ("done", 2, None, [])
+    assert (job.status, job.step, job.error, folders) == ("done", 3, None, [])  # 마지막 단계(전체 소개)까지 왔다
     data = AnalysisSchema.dump(job.result)
     assert data["source"] == {"type": "zip", "name": "demo.zip", "url": None, "private": True}
     assert data["map"]["name"] == "demo" and len(data["interview"]) == 6 and "createdAt" in data
@@ -366,10 +452,51 @@ def test_long_code_is_cut_to_eighty_lines(start, end, noted, expected):
 
 
 def test_code_names_are_found_in_spoken_text():
-    assert rules.code_names("useAuth.ts의 loginMutation이 access_token을 login()에 넘깁니다") != ()
+    assert rules.code_names("useAuth.ts의 loginMutation이 access_token을 login()에 넘깁니다") == (
+        "useAuth.ts", "loginMutation", "access_token", "login()",
+    )
     assert rules.code_names("DB에서 계정을 찾고 JWT 토큰을 만들어 PostgreSQL에 저장합니다.") == ()
 
 
 def test_overlapping_notes_are_dropped():
     notes = [rules.Note(1, 3, "a", "b"), rules.Note(3, 4, "c", "d"), rules.Note(5, 6, "e", "f")]
     assert [(n.start, n.end) for n in rules.clean_notes(notes, 1, 10)] == [(1, 3), (5, 6)]
+
+
+def test_each_step_is_placed_on_the_screen_or_server_side_by_its_code():
+    assert rules.side("frontend/src/api/items.ts", "export const get = () => fetch('/x')") == rules.CLIENT
+    assert rules.side("backend/app/api/routes/items.py", "def read(): pass") == rules.SERVER
+    assert rules.side("app/api/posts/route.ts", "export async function GET() {}") == rules.SERVER
+    assert rules.side("app/(dashboard)/page.tsx", "export default function Page() {}") == rules.CLIENT
+    assert rules.side("components/actions.ts", "'use server'\nexport async function save() {}") == rules.SERVER
+    assert rules.side("lib/db.ts", "import { PrismaClient } from '@prisma/client'") == rules.SERVER
+    assert rules.side("utils/supabase/client.ts", "export const createClient = () => null") == rules.CLIENT
+    assert rules.side("lib/useCart.ts", "import { useState } from 'react'") == rules.CLIENT
+    assert rules.side("users/routers.go", "package users") == rules.SERVER
+
+
+def test_steps_carry_their_side_and_segments_their_ends(tmp_path):
+    def sided(prompt):
+        answer = trace_answer(prompt)
+        for segment in answer["segments"]:
+            segment |= {"from_side": "client", "to_side": "nowhere"}
+        return answer
+
+    root, _ = built(tmp_path, FakeLlm(trace=sided))
+    feature = MapNodeSchema.dump(root)["children"][0]
+    assert all(step["io"]["side"] == "server" for step in feature["children"])  # 예시 코드는 Python 서버 파일이다
+    assert all(s["fromSide"] == "client" and "toSide" not in s for s in feature["segments"])  # 모르는 칸은 뺀다
+
+
+def test_questions_are_off_by_default_and_the_map_is_still_valid(tmp_path):
+    for name, text in SOURCES.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(SOURCES)), Event())
+    client = FakeLlm()
+    root, interview = asyncio.run(MapBuilder(LlmGateway(client, 200_000, 4, 10)).build(tmp_path, outline, "demo"))
+    assert not [r for r in client.requests if r.feature == "questions"]  # 질문을 만드는 호출이 없다
+    assert interview == () and root.questions == () and root.children[0].questions == ()
+    # 질문이 없어도 단계와 기능의 근거 판정은 그대로다
+    assert not root.children[0].inferred and root.children[0].evidence and not root.inferred
+    assert rules.violations(root, interview, with_questions=False) == []

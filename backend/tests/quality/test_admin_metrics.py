@@ -208,14 +208,17 @@ def test_setting_change_needs_another_owner_to_approve(client):
     assert client.put("/api/admin/settings", json={"name": "admins", "value": "아무 글자"}).status_code == 422
     assert metrics.audits(1)[0][1:] == ("github:1", "setting:request:admins=github:7")
     # 올린 사람은 승인하지 못하고, 승인 전에는 반영되지 않는다
-    assert client.post("/api/admin/settings/admins/approve").status_code == 409
+    assert client.post("/api/admin/settings/admins/approve", json={"value": "github:7"}).status_code == 409
     assert auth.is_admin("github:7") is False
 
     login(client, "github:2")
-    approved = client.post("/api/admin/settings/admins/approve").json()
+    # 승인하려고 본 값과 기다리는 값이 다르면(그 사이에 바뀌었으면) 승인하지 않는다
+    assert client.post("/api/admin/settings/admins/approve", json={"value": "github:8"}).status_code == 409
+    assert auth.is_admin("github:7") is False
+    approved = client.post("/api/admin/settings/admins/approve", json={"value": "github:7"}).json()
     assert (approved["values"], approved["pending"]) == ({"admins": "github:7"}, [])
     assert metrics.audits(1)[0][1:] == ("github:2", "setting:approve:admins=github:7")
-    assert client.post("/api/admin/settings/admins/approve").status_code == 409
+    assert client.post("/api/admin/settings/admins/approve", json={"value": "github:7"}).status_code == 409
 
     client.put("/api/admin/settings", json={"name": "running_jobs", "value": 1})
     assert client.delete("/api/admin/settings/running_jobs/pending").json()["pending"] == []
@@ -224,7 +227,7 @@ def test_setting_change_needs_another_owner_to_approve(client):
     login(client, "github:7")  # 화면에서 추가한 관리자는 볼 수만 있다
     assert client.get("/api/admin/settings").json()["canEdit"] is False
     assert client.put("/api/admin/settings", json={"name": "running_jobs", "value": 1}).status_code == 403
-    assert client.post("/api/admin/settings/running_jobs/approve").status_code == 403
+    assert client.post("/api/admin/settings/running_jobs/approve", json={"value": "1"}).status_code == 403
 
 
 def test_single_owner_changes_settings_at_once(client, monkeypatch):

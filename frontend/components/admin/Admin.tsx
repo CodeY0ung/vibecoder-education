@@ -113,9 +113,11 @@ function Settings({ settings, onChange }: { settings: AdminSettings; onChange: (
       .catch((e) => setMessage(e instanceof Error ? e.message : "저장하지 못했어요."));
   }
 
-  function decide(name: string, approve: boolean) {
+  // 승인할 때는 화면에서 본 값을 함께 보내, 그 사이에 바뀐 값이 승인되지 않게 한다
+  function decide(name: string, value: string, approve: boolean) {
     setMessage("");
-    api<AdminSettings>(`/api/admin/settings/${name}/${approve ? "approve" : "pending"}`, { method: approve ? "POST" : "DELETE" })
+    api<AdminSettings>(`/api/admin/settings/${name}/${approve ? "approve" : "pending"}`,
+      approve ? { method: "POST", body: JSON.stringify({ value }) } : { method: "DELETE" })
       .then((next) => { onChange(next); setMessage(approve ? "승인해서 반영했어요." : "변경을 버렸어요."); })
       .catch((e) => setMessage(e instanceof Error ? e.message : "처리하지 못했어요."));
   }
@@ -170,8 +172,8 @@ function Settings({ settings, onChange }: { settings: AdminSettings; onChange: (
                   <td className="n">{p.actor}</td>
                   <td className="n">
                     <form onSubmit={(e) => e.preventDefault()}>
-                      <button type="button" className="ghost" disabled={!settings.canEdit} onClick={() => decide(p.name, true)}>승인</button>
-                      <button type="button" className="ghost" disabled={!settings.canEdit} onClick={() => decide(p.name, false)}>버리기</button>
+                      <button type="button" className="ghost" disabled={!settings.canEdit} onClick={() => decide(p.name, p.value, true)}>승인</button>
+                      <button type="button" className="ghost" disabled={!settings.canEdit} onClick={() => decide(p.name, p.value, false)}>버리기</button>
                     </form>
                   </td>
                 </tr>
@@ -309,6 +311,7 @@ export function Admin({ user }: { user: User | null }) {
             <h3>언어 (저장소 수와 평균 파일 비율)</h3>
             <Rows head={["언어", "저장소 수", "평균 비율"]} rows={data.repos.languages.map((l) => [l.lang, l.repos, pct(l.share)])} />
             <h3>기술 이름</h3>
+            <p className="hint">공개 저장소만 셉니다. 비공개 프로젝트는 이름이 섞일 수 있어 기술 이름을 남기지 않습니다.</p>
             <Rows head={["기술", "저장소 수"]} rows={data.repos.tags.map((t) => [t.tag, t.count])} />
             <h3>전용 파서가 없는 확장자</h3>
             <Rows head={["확장자", "저장소 수", "파일 수"]} rows={data.repos.unsupported.map((e) => [e.ext, e.repos, e.files])} />
