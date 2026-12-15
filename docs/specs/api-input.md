@@ -127,6 +127,7 @@ type Analysis = {
     name: string;                      // 저장소 이름 또는 zip 파일 이름
     url: string | null;                // zip이면 null
     private: boolean;                  // zip은 true
+    commit: string | null;             // 분석한 커밋 번호 40자. zip처럼 알 수 없으면 null (2026-12-15, 이우영 제안)
   };
   map: MapNode;
   interview: InterviewItem[];

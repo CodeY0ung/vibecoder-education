@@ -442,3 +442,28 @@ def test_tech_names_are_not_recorded_for_private_projects(tmp_path, private, exp
     root = MapNode(id="root", name="x", tech="Flask, SecretApp", summary="", pitch="", pos=Position(x=50, y=50))
     service._tags(root, (), private)
     assert recorded == expected
+
+
+def test_commit_comes_from_the_github_zip_comment(tmp_path):
+    from apps.analysis.domain.job import archive_commit
+
+    sha = "672971d66a2ef9f85151e53283113f33d642dabd"
+    assert archive_commit(sha.encode()) == sha
+    assert archive_commit(b"") is None and archive_commit(b"not a commit") is None
+
+    class CommentedSource(FakeSource):
+        async def download(self, repository, destination, token=None):
+            buffer = io.BytesIO()
+            with zipfile.ZipFile(buffer, "w") as zipped:
+                zipped.writestr("o-r-abc/main.py", "print(1)\n")
+                zipped.comment = sha.encode()
+            destination.write_bytes(buffer.getvalue())
+
+    service, _ = make_service(tmp_path, source=CommentedSource())
+
+    async def run():
+        job = await service.submit_repository(URL, logged_in=True)
+        await settle(service)
+        return job
+
+    assert asyncio.run(run()).commit == sha
