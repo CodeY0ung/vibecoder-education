@@ -14,6 +14,7 @@ import { VideoRoom } from "./VideoRoom";
 import { ChatRoom, levelText, type Entry } from "./ChatRoom";
 import { Report } from "./Report";
 import { CSS } from "./look";
+import { useSignedIn } from "./signedIn";
 
 // 면접관 모드는 화상 면접(음성으로 진행)과 채팅 면접 두 가지다. 고른 방식과 자막 설정은 이 브라우저에 기억한다
 const MODE_KEY = "vibeon-interview-mode";
@@ -39,6 +40,8 @@ export function Interview({
   store: boolean;
 }) {
   const items = useMemo(() => (real ? realItems(real) : exampleItems), [real]);
+  // 예시 프로젝트는 서버를 부르지 않아 손님도 쓸 수 있다. 내 프로젝트는 로그인해야 AI 판정을 쓸 수 있다
+  const signed = useSignedIn();
   const [phase, setPhase] = useState<Phase>("intro");
   const [count, setCount] = useState(Math.min(3, items.length));
   // 난이도가 섞이게 고르고 쉬운 질문부터 묻는다
@@ -384,7 +387,7 @@ export function Interview({
   const counts = [...new Set([Math.min(3, items.length), items.length])];
   let body: React.ReactNode;
   if (phase === "intro")
-    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} begin={begin} />;
+    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin} />;
   else if (phase === "report") body = <Report asked={asked} results={results} go={go} again={() => setPhase("intro")} />;
   else {
     const room = {

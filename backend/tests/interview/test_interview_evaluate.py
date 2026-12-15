@@ -6,6 +6,7 @@ from apps.interview.app.evaluate_service import EvaluateService
 from apps.interview.app.ports.output import Judge
 from apps.interview.dependencies import get_evaluate_service
 from apps.interview.domain import evaluation as rules
+from core.auth import CurrentUser, get_current_user
 from main import app
 
 ANSWER = "정원을 확인할 때 행 잠금을 걸어서 동시에 들어와도 한 명만 통과합니다. 트랜잭션은 안 썼어요."
@@ -49,10 +50,12 @@ def post():
         judge = FakeJudge(reply)
         made = service or EvaluateService(judge)
         app.dependency_overrides[get_evaluate_service] = lambda: made
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser("tester")
         try:
             return TestClient(app).post("/api/interview/evaluate", json=body), judge
         finally:
             app.dependency_overrides.pop(get_evaluate_service, None)
+            app.dependency_overrides.pop(get_current_user, None)
     return send
 
 

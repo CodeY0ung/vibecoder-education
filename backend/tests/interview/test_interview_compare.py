@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 from apps.interview.app.intro_service import IntroService
 from apps.interview.app.ports.output import Judge
 from apps.interview.dependencies import get_intro_service
+from core.auth import CurrentUser, get_current_user
 from main import app
 
 CARD = {
@@ -33,10 +34,12 @@ def post():
     def send(*replies, card=None):
         judge = Replies(*replies)
         app.dependency_overrides[get_intro_service] = lambda: IntroService(judge)
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser("tester")
         try:
             return TestClient(app).post("/api/interview/compare", json=card or CARD), judge
         finally:
             app.dependency_overrides.pop(get_intro_service, None)
+            app.dependency_overrides.pop(get_current_user, None)
     return send
 
 

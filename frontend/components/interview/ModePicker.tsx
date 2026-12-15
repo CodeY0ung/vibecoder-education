@@ -1,6 +1,7 @@
 "use client";
 // 면접관 모드 시작 화면: 화상 면접과 채팅 면접 중 하나를 고른다. 윤성혜 담당
 import { Icon, Wave } from "./look";
+import { LOGIN_NOTE } from "./signedIn";
 
 export type Mode = "video" | "chat";
 
@@ -12,6 +13,7 @@ export function ModePicker({
   setCount,
   listenable,
   real,
+  locked,
   begin,
 }: {
   mode: Mode;
@@ -21,6 +23,8 @@ export function ModePicker({
   setCount: (n: number) => void;
   listenable: boolean;
   real: boolean;
+  /** 내 프로젝트인데 로그인하지 않았으면 시작 대신 로그인 안내를 보인다 */
+  locked: boolean;
   begin: () => void;
 }) {
   return (
@@ -70,6 +74,15 @@ export function ModePicker({
         </button>
       </div>
 
+      {locked ? (
+        <div className="iv-row" style={{ background: "var(--mark-soft)", borderColor: "var(--mark-line)" }}>
+          <div style={{ flex: 1, minWidth: "16rem" }}>
+            <b>로그인하면 내 프로젝트로 면접을 볼 수 있어요</b>
+            <p style={{ color: "var(--muted)", fontSize: ".88rem", marginTop: ".2rem" }}>{LOGIN_NOTE} 예시 프로젝트는 로그인 없이 연습할 수 있어요.</p>
+          </div>
+          <a className="iv-go" href="#/login" style={{ textDecoration: "none" }}>로그인하기 →</a>
+        </div>
+      ) : (
       <div className="iv-row actions">
         <b style={{ fontSize: ".95rem" }}>질문 수</b>
         <div className="iv-seg">
@@ -80,6 +93,7 @@ export function ModePicker({
         <span style={{ flex: 1 }} />
         <button className="primary iv-go" onClick={begin}>면접 시작 →</button>
       </div>
+      )}
 
       <p className="iv-fine">
         {real
