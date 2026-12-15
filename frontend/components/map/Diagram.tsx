@@ -1,5 +1,6 @@
 import type { MapNode } from "@/lib/types";
 import { allNodes } from "@/lib/mock/data";
+import { SHOW_ON_MAP } from "./Questions";
 
 // 분석 결과에 위치가 없으면 격자로 고르게 펼친다 (가장자리 20~80% 안쪽)
 function autoPos(i: number, n: number) {
@@ -64,12 +65,16 @@ export function Diagram({
             <strong>{c.name}</strong>
             <span className="tech">{c.tech}</span>
             <span className="desc">{c.summary}</span>
-            <span className="meter">
-              <i style={{ width: (qs.length ? done / qs.length : 0) * 100 + "%" }} />
-            </span>
-            <span className="count">
-              질문 {qs.length}개 중 {done}개 준비됨
-            </span>
+            {SHOW_ON_MAP && (
+              <>
+                <span className="meter">
+                  <i style={{ width: (qs.length ? done / qs.length : 0) * 100 + "%" }} />
+                </span>
+                <span className="count">
+                  질문 {qs.length}개 중 {done}개 준비됨
+                </span>
+              </>
+            )}
           </button>
         );
       })}

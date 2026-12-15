@@ -3,6 +3,9 @@
 import { useState } from "react";
 import type { Question } from "@/lib/types";
 
+// 면접 질문은 분석 때 만들어 면접 화면(4번)에 넘기고, 지도 화면에는 보이지 않는다 (2026-12-15)
+export const SHOW_ON_MAP = false;
+
 export function Questions({
   items,
   known,

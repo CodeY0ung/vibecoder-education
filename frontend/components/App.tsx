@@ -7,7 +7,7 @@ import { Diagram } from "./map/Diagram";
 import { CodeView } from "./map/CodeView";
 import { Overview } from "./map/Overview";
 import { Trace } from "./map/Trace";
-import { Questions } from "./map/Questions";
+import { Questions, SHOW_ON_MAP } from "./map/Questions";
 import { Summary } from "./summary/Summary";
 import { Assistant } from "./assistant/Assistant";
 import { Interview } from "./interview/Interview";
@@ -196,7 +196,7 @@ export function App() {
       )}
     </section>
   );
-  const questions = node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />;
+  const questions = SHOW_ON_MAP && node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />;
   // 기능 화면은 코드가 단계에 있어, 고른 줄 해설이 어느 단계의 것인지로 지금 보는 코드를 안다
   const steps = node.children?.filter((c) => c.code) ?? [];
   const current = steps.find((c) => picked && c.code?.notes.includes(picked));
@@ -225,8 +225,8 @@ export function App() {
           {canInterview && <a href="#/notes" aria-current={view === "notes" ? "page" : undefined}>오답노트</a>}
         </nav>
         {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
-        {/* 면접 질문을 만들지 않은 결과에는 질문 수를 보이지 않는다 */}
-        {total > 0 && (
+        {/* 질문은 지도에 보이지 않으므로 준비한 질문 수도 보이지 않는다 */}
+        {SHOW_ON_MAP && total > 0 && (
           <span className="score">
             {total}개 중 <b>{ready}</b>개 준비됨
           </span>

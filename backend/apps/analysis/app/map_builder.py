@@ -45,8 +45,8 @@ VERIFY_FAILED = "verify_failed"  # 판정 호출이 실패함
 FEATURE_FAILED = "feature_failed"  # 기능 하나의 추적이 통째로 실패함
 VERDICTS = (PROVEN, REPAIRED, NAME_MISSING, REJECTED, UNJUDGED, VERIFY_FAILED, FEATURE_FAILED)
 
-# 면접 질문과 면접 항목을 지도와 함께 만들지 (2026-12-15 사용자 결정으로 잠시 끔. 다시 켜려면 True)
-MAKE_QUESTIONS = False
+# 면접 질문과 면접 항목을 지도와 함께 만들지. 면접 화면(4번)이 이 질문을 쓰므로 켜 둔다
+MAKE_QUESTIONS = True
 
 Parsed = TypeVar("Parsed")
 
