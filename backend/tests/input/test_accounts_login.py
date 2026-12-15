@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 
 from apps.accounts.adapter.inbound.api import STATE_COOKIE
 from apps.accounts.adapter.outbound.github_oauth import GitHubOAuth
+from apps.accounts.adapter.outbound.google_oauth import GoogleOAuth
+from apps.accounts.adapter.outbound.kakao_oauth import KakaoOAuth
 from apps.accounts.app.login_service import LoginService
 from apps.accounts.app.ports.output import IdentityProvider
 from apps.accounts.dependencies import get_login_service
@@ -107,7 +109,7 @@ def test_failed_login_goes_back_with_an_error_mark(site, query):
 def test_unknown_provider_and_missing_settings(site):
     provider, _ = site
     with TestClient(app) as client:
-        assert client.get("/api/auth/kakao/login", follow_redirects=False).status_code == 404
+        assert client.get("/api/auth/naver/login", follow_redirects=False).status_code == 404
         provider.configured = False
         failed = client.get("/api/auth/github/login", follow_redirects=False)
         assert failed.headers["location"].endswith("?loginError=1")
@@ -159,6 +161,60 @@ def test_github_oauth_exchanges_the_code_and_reads_the_user():
     refused = GitHubOAuth("id", "secret", "x", httpx.MockTransport(lambda r: httpx.Response(200, json={"error": "bad"})))
     with pytest.raises(LoginFailed):
         asyncio.run(refused.profile("c"))
+
+
+def test_google_oauth_reads_the_user_and_keeps_no_token():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if request.url.host == "oauth2.googleapis.com":
+            return httpx.Response(200, json={"access_token": "ya29.google"})
+        return httpx.Response(200, json={"sub": "1098", "name": "구글 영"})
+
+    oauth = GoogleOAuth("id", "secret", "http://localhost:8000/api/auth/google/callback", httpx.MockTransport(handler))
+    query = parse_qs(urlparse(oauth.authorize_url("s1", repo=True)).query)
+    assert query["state"] == ["s1"] and query["scope"] == ["openid profile"] and query["response_type"] == ["code"]
+    profile = asyncio.run(oauth.profile("c1"))
+    # Google 토큰을 GitHub 토큰 자리에 넣으면 GitHub API를 Google 토큰으로 부르게 된다
+    assert (profile.user_id, profile.name, profile.token, profile.repo_access) == ("google:1098", "구글 영", None, False)
+    assert b"grant_type=authorization_code" in seen[0].content and seen[1].headers["authorization"] == "Bearer ya29.google"
+
+    with pytest.raises(NotConfigured):
+        GoogleOAuth("", "", "x").authorize_url("s")
+    refused = GoogleOAuth("id", "secret", "x", httpx.MockTransport(lambda r: httpx.Response(400, json={})))
+    with pytest.raises(LoginFailed):
+        asyncio.run(refused.profile("c"))
+
+
+def test_kakao_oauth_reads_the_nickname_and_keeps_no_token():
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        if request.url.host == "kauth.kakao.com":
+            return httpx.Response(200, json={"access_token": "kakao-token"})
+        return httpx.Response(200, json={"id": 4242, "kakao_account": {"profile": {"nickname": "카카오 영"}}})
+
+    oauth = KakaoOAuth("rest-key", "secret", "http://localhost:8000/api/auth/kakao/callback", httpx.MockTransport(handler))
+    query = parse_qs(urlparse(oauth.authorize_url("s1")).query)
+    assert query["client_id"] == ["rest-key"] and query["state"] == ["s1"] and query["scope"] == ["profile_nickname"]
+    profile = asyncio.run(oauth.profile("c1"))
+    assert (profile.user_id, profile.name, profile.token, profile.repo_access) == ("kakao:4242", "카카오 영", None, False)
+    assert b"client_secret=secret" in seen[0].content and seen[1].headers["authorization"] == "Bearer kakao-token"
+
+    # 클라이언트 시크릿을 끈 앱은 시크릿 없이 보낸다
+    no_secret = KakaoOAuth("rest-key", "", "x", httpx.MockTransport(handler))
+    asyncio.run(no_secret.profile("c2"))
+    assert b"client_secret" not in seen[2].content
+    with pytest.raises(NotConfigured):
+        KakaoOAuth("", "", "x").authorize_url("s")
+
+
+def test_google_login_is_refused_when_not_set_up():
+    service = LoginService(FakeProvider())
+    with pytest.raises(NotConfigured):
+        service.start("google")
 
 
 def test_private_repository_is_read_only_with_the_users_token():

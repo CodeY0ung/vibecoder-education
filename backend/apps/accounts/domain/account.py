@@ -1,7 +1,7 @@
 """로그인 계정. 형식은 docs/specs/api.md의 Me."""
 from dataclasses import dataclass, field
 
-PROVIDERS = ("github",)  # google, kakao는 아직 지원하지 않는다
+PROVIDERS = ("github", "google", "kakao")
 
 
 class LoginError(Exception):
@@ -27,7 +27,7 @@ class Profile:
     provider: str
     provider_id: str
     name: str
-    token: str = field(repr=False)  # 저장소를 읽는 토큰. 응답과 로그에 넣지 않는다
+    token: str | None = field(default=None, repr=False)  # GitHub 저장소를 읽는 토큰(GitHub만). 응답과 로그에 넣지 않는다
     repo_access: bool = False  # 토큰에 비공개 저장소를 읽는 권한(GitHub repo)이 있는지
 
     @property

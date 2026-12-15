@@ -12,11 +12,11 @@ export const PENDING_CONSENT = "vibeon-consent-pending";
 // repoAccess: GitHub 비공개 저장소를 읽는 권한을 연결했는지
 export type User = { nickname: string; provider: string; admin: boolean; repoAccess: boolean };
 
-// ready: 서버가 지원하는 로그인. Google과 카카오는 서버가 준비되면 켠다
+// ready: 서버가 지원하는 로그인
 const PROVIDERS = [
   { id: "github", name: "GitHub", ready: true },
-  { id: "google", name: "Google", ready: false },
-  { id: "kakao", name: "카카오", ready: false },
+  { id: "google", name: "Google", ready: true },
+  { id: "kakao", name: "카카오", ready: true },
 ];
 
 // 각 사 로그인 버튼 가이드의 로고
