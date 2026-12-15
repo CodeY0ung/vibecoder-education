@@ -9,7 +9,8 @@ import { ConsentFields } from "./ConsentFields";
 /** 가입할 때 고른 선택 동의. 로그인이 끝나면 App이 서버에 저장한다 */
 export const PENDING_CONSENT = "vibeon-consent-pending";
 
-export type User = { nickname: string; provider: string; admin: boolean };
+// repoAccess: GitHub 비공개 저장소를 읽는 권한을 연결했는지
+export type User = { nickname: string; provider: string; admin: boolean; repoAccess: boolean };
 
 // ready: 서버가 지원하는 로그인. Google과 카카오는 서버가 준비되면 켠다
 const PROVIDERS = [

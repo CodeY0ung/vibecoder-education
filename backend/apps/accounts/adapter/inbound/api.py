@@ -40,9 +40,10 @@ def _home(failed: bool = False) -> RedirectResponse:
 
 
 @router.get("/auth/{provider}/login")
-def login(provider: str, service: Service) -> RedirectResponse:
+def login(provider: str, service: Service, repo: bool = False) -> RedirectResponse:
+    # repo=1: 비공개 저장소를 분석하려는 사람만 GitHub repo 권한을 한 번 더 받는다
     try:
-        url, state = service.start(provider)
+        url, state = service.start(provider, repo)
     except rules.UnknownProvider as error:
         raise HTTPException(status_code=404, detail=str(error))
     except rules.LoginError:
@@ -67,7 +68,7 @@ async def callback(
         return response
     auth.close_session(request.cookies.get(auth.SESSION_COOKIE))  # 다른 계정으로 로그인해 있었으면 바꾼다
     metrics.record("login", provider=provider, ok=True)
-    session_id = auth.open_session(profile.user_id, profile.name, profile.provider, profile.token)
+    session_id = auth.open_session(profile.user_id, profile.name, profile.provider, profile.token, profile.repo_access)
     response = _home()
     response.delete_cookie(STATE_COOKIE, path="/")
     _cookie(response, auth.SESSION_COOKIE, session_id, auth.SESSION_SECONDS)
@@ -87,7 +88,7 @@ def me(request: Request) -> Me:
         raise HTTPException(status_code=401, detail=_LOGIN_REQUIRED)
     return Me(
         id=session.user_id, name=session.name, provider=session.provider,
-        github_repo_access=session.github_token is not None, admin=auth.is_admin(session.user_id),
+        github_repo_access=session.repo_access, admin=auth.is_admin(session.user_id),
     )
 
 

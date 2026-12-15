@@ -30,18 +30,19 @@ class Session:
     provider: str
     github_token: str | None = field(default=None, repr=False)
     expires_at: float = 0.0
+    repo_access: bool = False  # 토큰에 GitHub repo 권한이 있는지
 
 
 _sessions: dict[str, Session] = {}
 
 
-def open_session(user_id: str, name: str, provider: str, github_token: str | None) -> str:
+def open_session(user_id: str, name: str, provider: str, github_token: str | None, repo_access: bool = False) -> str:
     """세션을 만들고 쿠키에 담을 번호를 돌려준다."""
     now = time.time()
     for key in [key for key, session in _sessions.items() if session.expires_at <= now]:
         del _sessions[key]
     session_id = secrets.token_urlsafe(32)
-    _sessions[session_id] = Session(user_id, name, provider, github_token, now + SESSION_SECONDS)
+    _sessions[session_id] = Session(user_id, name, provider, github_token, now + SESSION_SECONDS, repo_access)
     return session_id
 
 
