@@ -18,6 +18,7 @@ from apps.analysis.domain.errors import LimitExceeded, LlmFailed, RateLimited
 from apps.analysis.domain.limits import Limits
 from apps.analysis.domain.llm import LlmReply, LlmRequest
 from apps.analysis.domain.rate_limit import HOUR, RateLimit
+from core.auth import CurrentUser, get_current_user
 from main import app
 from tests.input.test_analyses import URL, make_service
 
@@ -204,6 +205,7 @@ def test_rate_limit_per_client_total_and_window():
 def test_too_many_analyses_returns_429(tmp_path):
     service, _ = make_service(tmp_path, limits=replace(Limits(), analyses_per_client_hour=2))
     app.dependency_overrides[get_job_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id="github:1")  # 분석은 로그인한 사람만 한다
     try:
         with TestClient(app) as client:
             codes = [client.post("/api/analyses", json={"sourceUrl": URL}).status_code for _ in range(3)]

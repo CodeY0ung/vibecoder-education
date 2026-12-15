@@ -439,7 +439,7 @@ def test_upload_job_ends_done_with_the_analysis(tmp_path):
     job, folders = asyncio.run(scenario())
     assert (job.status, job.step, job.error, folders) == ("done", 3, None, [])  # 마지막 단계(전체 소개)까지 왔다
     data = AnalysisSchema.dump(job.result)
-    assert data["source"] == {"type": "zip", "name": "demo.zip", "url": None, "private": True}
+    assert data["source"] == {"type": "zip", "name": "demo.zip", "url": None, "private": True, "commit": None}
     assert data["map"]["name"] == "demo" and len(data["interview"]) == 6 and "createdAt" in data
     assert data["interview"][0]["questionId"] == "join-group-q1" and len(data["interview"][0]["points"]) == 2
 

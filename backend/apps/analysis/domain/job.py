@@ -30,6 +30,7 @@ class AnalysisSource:
     name: str
     url: str | None  # zip이면 None
     private: bool
+    commit: str | None = None  # 분석한 커밋 번호(40자). zip처럼 알 수 없으면 None
 
 
 @dataclass(frozen=True)
@@ -56,6 +57,16 @@ class Job:
     result: Analysis | None = None
     owner: str | None = None  # 비공개 저장소를 요청한 사용자. 이 사람에게만 돌려준다
     token: str | None = field(default=None, repr=False)  # 내려받을 때만 쓰고 지운다
+    commit: str | None = None
+
+
+_COMMIT = re.compile(r"[0-9a-f]{40}")
+
+
+def archive_commit(comment: bytes) -> str | None:
+    """GitHub이 내려 주는 zip은 주석 칸에 커밋 번호를 적는다. 그 밖의 값은 버린다."""
+    text = comment.decode("ascii", "ignore").strip()
+    return text if _COMMIT.fullmatch(text) else None
 
 
 _REPOSITORY_URL = re.compile(r"https://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?")

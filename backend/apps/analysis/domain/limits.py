@@ -24,5 +24,6 @@ class Limits:
     analyses_per_client_hour: int = 5
     analyses_total_hour: int = 30
     llm_input_chars: int = 200_000
-    llm_seconds: float = 150
+    llm_seconds: float = 60  # API 호출 하나. 측정한 가장 긴 호출은 28초 안팎(2026-12-15 이우영 동의)
+    llm_cli_seconds: float = 150  # 헤드리스(claude -p)는 느려 따로 둔다
     llm_parallel: int = 10

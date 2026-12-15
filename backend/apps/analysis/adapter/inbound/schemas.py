@@ -18,6 +18,7 @@ class SourceSchema(_Part):
     name: str
     url: str | None
     private: bool
+    commit: str | None = None  # 40자 커밋 번호. zip이면 null
 
 
 class AnalysisSchema(_Part):

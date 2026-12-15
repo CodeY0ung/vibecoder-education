@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { replayTour } from "../tour/Tour";
 import type { User } from "../account/Login";
-import { parseResult, type Result } from "@/lib/loadResult";
+import { parseResult, type Result, type SavedMeta } from "@/lib/loadResult";
+import { deleteProject, listProjects, readProject } from "@/lib/savedProjects";
 import { track } from "@/lib/track";
 import { API_BASE } from "@/lib/api";
 import { cancelAnalysis, submitProject, waitForMap, type Project } from "@/lib/analysis";
@@ -66,6 +67,27 @@ export function Start({
   // 지금 진행 중인 분석. 취소하거나 화면을 벗어나면 stopped가 켜진다
   const run = useRef<{ stopped: boolean; id?: string }>({ stopped: true });
   const running = busy || step >= 0 || queue > 0;
+  // 이 브라우저에 저장한 분석 결과. 지울 때는 한 번 더 묻는다
+  const [saved, setSaved] = useState<SavedMeta[]>([]);
+  const [removing, setRemoving] = useState<string | null>(null);
+  const [savedError, setSavedError] = useState("");
+
+  useEffect(() => setSaved(listProjects()), []);
+
+  function openSaved(id: string) {
+    const result = readProject(id);
+    if (result) return onLoad(result);
+    // 깨진 결과는 목록에서 빼고 알린다
+    deleteProject(id);
+    setSaved(listProjects());
+    setSavedError("저장된 결과가 깨져서 열 수 없어요. 목록에서 지웠어요. 다시 분석해 주세요.");
+  }
+
+  function removeSaved(id: string) {
+    deleteProject(id);
+    setSaved(listProjects());
+    setRemoving(null);
+  }
 
   useEffect(() => () => void (run.current.stopped = true), []);
 
@@ -254,12 +276,12 @@ export function Start({
           <div className="run" role="alert">
             <h2>분석하지 못했어요</h2>
             <p>{failed}</p>
-            {/* 평소 로그인은 비공개 저장소 권한이 없어서, 비공개 저장소는 여기서 권한을 한 번 더 받는다 */}
-            {user && !user.repoAccess && mode === "github" && (
+            {/* 평소 GitHub 로그인은 비공개 저장소 권한이 없어서 여기서 한 번 더 받는다. Google·카카오 계정은 비공개 저장소를 지원하지 않는다 */}
+            {user?.provider === "github" && !user.repoAccess && mode === "github" && (
               <p className="hint">비공개 저장소라면 GitHub에서 저장소 읽기 권한을 한 번 더 허락해야 분석할 수 있어요.</p>
             )}
             <div className="row">
-              {user && !user.repoAccess && mode === "github" && (
+              {user?.provider === "github" && !user.repoAccess && mode === "github" && (
                 <button type="button" className="primary" onClick={connectRepo}>비공개 저장소 연결</button>
               )}
               <button type="button" className="primary" onClick={() => void analyze()}>다시 시도</button>
@@ -297,7 +319,7 @@ export function Start({
 
               {mode === "github" ? (
                 <>
-                  <label htmlFor="repo">GitHub 공개 저장소 주소 (약 50MB까지)</label>
+                  <label htmlFor="repo">GitHub {user?.repoAccess ? "" : "공개 "}저장소 주소 (약 50MB까지)</label>
                   <input
                     id="repo"
                     className="field"
@@ -389,9 +411,39 @@ export function Start({
                 {loadError && <p className="error" role="alert">{loadError}</p>}
               </div>
             )}
+            {(saved.length > 0 || savedError) && (
+              <section className="saved" aria-labelledby="saved-title">
+                <h2 id="saved-title">이 브라우저에 저장한 프로젝트</h2>
+                <ul>
+                  {saved.map((p) => (
+                    <li key={p.id}>
+                      <span>
+                        <b>{p.name}</b>
+                        <small>
+                          {new Date(p.createdAt).toLocaleString("ko-KR", { dateStyle: "medium", timeStyle: "short" })}
+                          {p.private && " · 비공개"}
+                        </small>
+                      </span>
+                      {removing === p.id ? (
+                        <>
+                          <button type="button" className="link" onClick={() => removeSaved(p.id)}>정말 지우기</button>
+                          <button type="button" className="link" onClick={() => setRemoving(null)}>취소</button>
+                        </>
+                      ) : (
+                        <>
+                          <button type="button" className="link" onClick={() => openSaved(p.id)}>열기</button>
+                          <button type="button" className="link" onClick={() => setRemoving(p.id)} aria-label={`${p.name} 지우기`}>지우기</button>
+                        </>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                {savedError && <p className="error" role="alert">{savedError}</p>}
+              </section>
+            )}
             <p className="notice">
-              분석은 2~3분 걸려요. 지도와 설명, 면접 질문까지 만듭니다. 결과는 탭을 닫거나
-              새로고침하면 사라집니다. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고, 코드와 질문, 답변
+              분석은 2~3분 걸려요. 지도와 설명, 면접 질문까지 만듭니다. 결과는 서버에 남기지 않고 이 브라우저에만
+              저장하며, 로그아웃하면 비공개 프로젝트는 지워요. 서비스 개선을 위해 사용 횟수와 걸린 시간 같은 숫자만 모으고, 코드와 질문, 답변
               내용은 따로 동의한 경우에만 보관해요. <a href="#/privacy">자세히 보기</a>
             </p>
           </>
