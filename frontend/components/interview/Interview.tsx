@@ -5,6 +5,7 @@ import { Thumbs } from "../feedback/Thumbs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { items as exampleItems, realItems } from "@/lib/mock/interview";
 import { LEVEL_NAMES, matched, pick } from "./levels";
+import { canListen, LINGER_MS, nextStep, watchQuiet } from "./voice";
 import { api } from "@/lib/api";
 import type { EvaluateRequest, EvaluateResponse, Evidence, InterviewItem, Source, Verdict } from "@/lib/types";
 import { createRecognition, narrate } from "@/lib/speech";
@@ -71,6 +72,15 @@ export function Interview({
   const recognition = useRef<ReturnType<typeof createRecognition>>(null);
   const wanted = useRef(false);
   const hush = useRef<() => void>(() => {});
+  // 음성 진행: AI 면접관이 질문을 읽고, 듣고, 판정하고, 다음으로 넘어간다
+  const [voice, setVoice] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [listenable, setListenable] = useState(false);
+  const auto = useRef(false);
+  auto.current = voice && !paused;
+  const quiet = useRef<ReturnType<typeof watchQuiet> | null>(null);
+  const linger = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => setListenable(canListen()), []);
 
   const item = asked[index];
   const result = results[index];
@@ -88,9 +98,60 @@ export function Interview({
 
   useEffect(() => {
     if (!active || !line) return;
-    hush.current = narrate(line, muted, () => {});
-    return () => hush.current();
+    hush.current = narrate(line, muted, spoken);
+    return () => {
+      hush.current();
+      clearTimeout(linger.current);
+    };
+    // spoken은 이 화면의 상태를 그대로 쓰므로 line이 바뀔 때만 다시 건다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, line, muted, replay]);
+
+  /** 면접관이 말을 마쳤을 때. 음성 진행이면 답변을 듣거나 다음으로 넘어간다 */
+  function spoken() {
+    if (!auto.current) return;
+    if (phase === "answer" && !judging) {
+      listen(follow ? "" : draft);
+    } else if (phase === "feedback" && result) {
+      const step = nextStep(missing.length, !!follow, index + 1 >= count);
+      linger.current = setTimeout(() => {
+        if (!auto.current) return;
+        if (step === "follow") followUp();
+        else {
+          leave();
+          if (step === "next") ask(index + 1);
+          else report();
+        }
+      }, LINGER_MS);
+    }
+  }
+
+  /** 음성 진행에서 마이크를 켜고, 말이 멈추면 답변을 마친다 */
+  function listen(base: string) {
+    quiet.current?.cancel();
+    let heard = base;
+    quiet.current = watchQuiet((spoke) => {
+      if (auto.current) submit(spoke ? heard : "");
+    });
+    startMic(base, (text) => {
+      heard = text;
+      quiet.current?.heard();
+    });
+  }
+
+  function pause() {
+    setPaused(true);
+    quiet.current?.cancel();
+    clearTimeout(linger.current);
+    stopMic();
+    hush.current();
+  }
+
+  function resume() {
+    setPaused(false);
+    auto.current = true;
+    setReplay((n) => n + 1); // 지금 문장을 다시 읽고 이어서 진행한다
+  }
 
   useEffect(() => {
     if (!active || phase !== "answer") return;
@@ -99,6 +160,7 @@ export function Interview({
   }, [active, phase]);
 
   function stopMic() {
+    quiet.current?.cancel();
     wanted.current = false;
     const r = recognition.current;
     recognition.current = null;
@@ -116,7 +178,7 @@ export function Interview({
   }, [active]);
 
   /* 말이 잠시 끊겨 인식이 끝나도, 사용자가 멈추기 전까지는 이어서 듣는다. */
-  function startMic(base: string) {
+  function startMic(base: string, onHeard?: (text: string) => void) {
     const r = createRecognition();
     if (!r) {
       setMessage("이 브라우저는 음성 인식을 지원하지 않습니다. Chrome이나 Edge를 쓰거나 글로 답하세요.");
@@ -131,6 +193,7 @@ export function Interview({
       const now = Array.from(e.results, (x) => x[0].transcript).join(" ");
       heard = (base + " " + now).trim();
       setDraft(heard);
+      onHeard?.(heard);
     };
     r.onerror = (e) => {
       if (e.error === "aborted" || e.error === "no-speech") return;
@@ -142,7 +205,7 @@ export function Interview({
       );
     };
     r.onend = () => {
-      if (wanted.current) startMic(heard);
+      if (wanted.current) startMic(heard, onHeard);
       else setListening(false);
     };
     recognition.current = r;
@@ -195,6 +258,7 @@ export function Interview({
 
   function begin() {
     setResults([]);
+    setPaused(false);
     ask(0);
   }
 
@@ -282,6 +346,15 @@ export function Interview({
             </label>
           ))}
         </fieldset>
+        <label>
+          <input type="checkbox" checked={voice} disabled={!listenable} onChange={(e) => setVoice(e.target.checked)} />{" "}
+          AI 면접관이 음성으로 진행
+        </label>
+        <p className="disclaimer">
+          {listenable
+            ? "면접관이 질문을 읽으면 마이크가 저절로 켜지고, 말이 3초 멈추면 답변을 마친 것으로 봅니다. 빠진 핵심이 있으면 꼬리 질문을 한 번 더 합니다."
+            : "이 브라우저는 음성 인식을 지원하지 않아 음성 진행을 쓸 수 없습니다. Chrome이나 Edge에서 쓸 수 있습니다."}
+        </p>
         <div className="actions">
           <button className="primary" onClick={begin}>면접 시작</button>
           {sound}
@@ -341,7 +414,10 @@ export function Interview({
         </span>
         {phase === "answer" && <span>답변 시간 {clock(seconds)}</span>}
         {sound}
-        <button className="link" onClick={() => { stopMic(); setPhase("intro"); }}>면접 그만두기</button>
+        {voice && (paused
+          ? <button className="link" onClick={resume}>음성 진행 이어 가기</button>
+          : <button className="link" onClick={pause}>잠깐 멈추기</button>)}
+        <button className="link" onClick={() => { pause(); setPhase("intro"); }}>면접 그만두기</button>
       </div>
 
       <section className="interviewer">
