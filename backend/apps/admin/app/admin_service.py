@@ -69,11 +69,16 @@ class AdminService:
             self._store.set_setting(name, stored)
             self._store.audit(actor, f"setting:{name}={stored}")
 
-    def approve_setting(self, name: str, actor: str) -> None:
-        """올린 사람이 아닌 관리자가 승인하면 반영한다."""
+    def approve_setting(self, name: str, actor: str, seen: str) -> None:
+        """올린 사람이 아닌 관리자가 승인하면 반영한다. seen은 승인한 사람이 화면에서 본 값이다.
+
+        승인 직전에 올린 값이 바뀌면 보지 않은 값이 승인되므로, 본 값과 기다리는 값이 다르면 거절한다.
+        """
         stored, who = self._pending(name)
         if who == actor:
             raise rules.InvalidSetting("자기가 올린 변경은 다른 관리자가 승인해야 합니다.")
+        if seen != stored:
+            raise rules.InvalidSetting("승인하려던 값이 그 사이에 바뀌었습니다. 새 값을 확인하고 다시 승인해 주세요.")
         self._store.set_setting(name, stored)
         self._store.delete_setting(PENDING + name)
         self._store.audit(actor, f"setting:approve:{name}={stored}")

@@ -85,6 +85,45 @@ def test_screen_calls_reach_the_matching_route_and_function(tmp_path):
     assert ("delete_item", "erase", CALL) in links
 
 
+def test_go_calls_into_another_file_of_the_same_package_without_import(tmp_path):
+    sources = {
+        "users/routers.go": """package users
+
+func UserLogin(name string) string {
+	user := FindOneUser(name)
+	user = user + "!"
+	return user
+}
+""",
+        "users/models.go": """package users
+
+func FindOneUser(name string) string {
+	found := name
+	found = found + "?"
+	return found
+}
+""",
+        "other/models.go": """package other
+
+func FindOneUser(name string) string {
+	found := name
+	found = found + "#"
+	return found
+}
+""",
+    }
+    for name, text in sources.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    outline = OutlineBuilder(TreeSitterParser()).build(tmp_path, tuple(sorted(sources)), Event())
+    found = snippets.build_units(outline, sources)
+    where = {c.id: (c.path, c.name) for c in found}
+    links = {(where[l.source], where[l.target]) for l in find_links(outline, sources, found)}
+    assert (("users/routers.go", "UserLogin"), ("users/models.go", "FindOneUser")) in links
+    # 다른 패키지의 같은 이름은 import하지 않았으므로 잇지 않는다
+    assert (("users/routers.go", "UserLogin"), ("other/models.go", "FindOneUser")) not in links
+
+
 def test_handler_written_without_a_name_becomes_a_unit_of_its_own(tmp_path):
     sources = {
         "server/app.ts": """import { listArticles } from "./service"

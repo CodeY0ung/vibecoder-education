@@ -98,6 +98,8 @@ class Segment:
     target: str
     steps: tuple[str, ...]  # 하위 노드 id
     failure: bool = False  # 실패했을 때만 지나는 길
+    source_side: str | None = None  # 출발한 곳이 있는 칸: SIDES 중 하나
+    target_side: str | None = None  # 도착한 곳이 있는 칸
 
 
 @dataclass(frozen=True)
@@ -105,6 +107,7 @@ class Io:
     receives: str
     passes: str
     branches: tuple[str, ...] = ()
+    side: str | None = None  # 이 단계의 코드가 있는 칸: CLIENT 또는 SERVER (코드로 정한다)
 
 
 @dataclass(frozen=True)
@@ -126,6 +129,42 @@ class MapNode:
     questions: tuple[Question, ...] = ()  # root와 기능에만
     evidence: tuple[Evidence, ...] | None = None  # 확인된 근거. 없으면 inferred는 True다
     inferred: bool = True
+
+
+# 기능 화면을 나누는 칸: 화면, 서버, 저장소와 외부 서비스
+CLIENT, SERVER, STORE = "client", "server", "store"
+SIDES = (CLIENT, SERVER, STORE)
+_CLIENT_DIRS = {
+    "frontend", "client", "web", "webapp", "components", "screens", "views", "hooks", "store", "stores",
+    "reducers", "actions", "ui", "styles", "public",
+}
+_SERVER_DIRS = {
+    "backend", "server", "api", "routes", "controllers", "middleware", "middlewares", "services",
+    "repositories", "migrations", "prisma", "db", "models", "handlers",
+}
+_CLIENT_FILES = (".tsx", ".jsx", ".vue", ".svelte", ".html", ".css", ".scss", ".dart", ".swift")
+_JS_FILES = (".ts", ".js", ".mjs", ".cjs")
+_USES_REACT = re.compile(r"""from\s+["'](react|react-dom|next/navigation|next/router)["']|\buse(State|Effect)\(|</\w""")
+
+
+def side(path: str, text: str) -> str:
+    """코드 파일이 화면 쪽인지 서버 쪽인지. 지시문, 폴더 이름, 확장자 순서로 본다."""
+    head = text[:400]
+    if re.search(r"""^\s*["']use server["']""", head, re.M):
+        return SERVER
+    if re.search(r"""^\s*["']use client["']""", head, re.M):
+        return CLIENT
+    for folder in path.lower().split("/")[:-1]:  # 위의 폴더가 먼저다: frontend/src/api는 화면 쪽
+        if folder in _CLIENT_DIRS:
+            return CLIENT
+        if folder in _SERVER_DIRS:
+            return SERVER
+    if path.endswith(_CLIENT_FILES):
+        return CLIENT
+    if path.endswith(_JS_FILES):
+        stem = path.rsplit("/", 1)[-1].split(".")[0].lower()
+        return CLIENT if stem in ("client", "browser") or _USES_REACT.search(text) else SERVER
+    return SERVER  # 그 밖의 언어(Python, Go, Java 등)는 서버 코드다
 
 
 def grid(count: int) -> list[Position]:
@@ -202,7 +241,8 @@ def clean_notes(notes: Sequence[Note], first: int, last: int) -> tuple[Note, ...
 _ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
 
 
-def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
+def violations(root: MapNode, interview: Sequence[InterviewItem], with_questions: bool = True) -> list[str]:
+    """with_questions가 False면 면접 질문을 만들지 않은 지도라 질문 수와 면접 항목은 보지 않는다."""
     """docs/specs/api.md의 지도 조건 9가지와 면접 항목 조건 중 어긴 것. 비어 있으면 화면에 그대로 쓸 수 있다."""
     found: list[str] = []
     features = root.children or ()
@@ -212,7 +252,7 @@ def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
         found.append("4 기능 수가 1~5개가 아님")
     questions: dict[str, tuple[str, ...]] = {q.id: () for q in root.questions}
     asked = len(root.questions)
-    if not root.questions:
+    if with_questions and not root.questions:
         found.append("6 root에 질문이 없음")
     nodes = [root]
     for feature in features:
@@ -228,7 +268,7 @@ def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
             found.append(f"2 {feature.id}: segments가 단계 순서와 다르거나 실패 길이 앞에 있음")
         if any(edge.source not in ids or edge.target not in ids for edge in feature.edges or ()):
             found.append(f"7 {feature.id}: 없는 단계를 잇는 연결")
-        if not feature.questions:
+        if with_questions and not feature.questions:
             found.append(f"6 {feature.id}: 질문이 없음")
         asked += len(feature.questions)
         for question in feature.questions:
@@ -250,7 +290,7 @@ def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
             apart = all(first[1] < second[0] for first, second in zip(spans, spans[1:]))
             if not spans or not inside or not apart or last - code.start_line + 1 > MAX_CODE_LINES:
                 found.append(f"5 {step.id}: 줄 해설이 없거나 범위를 벗어나거나 겹침")
-    if asked != MAX_QUESTIONS:
+    if (asked != MAX_QUESTIONS) if with_questions else asked:  # 질문을 끄면 하나도 없어야 한다
         found.append(f"6 질문이 {MAX_QUESTIONS}개가 아님")
     for siblings in (features, *(feature.children or () for feature in features)):
         names = [node.id for node in siblings]
@@ -262,5 +302,8 @@ def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
         for item in (node, *node.questions):
             if not item.evidence and not item.inferred:
                 found.append(f"9 {item.id}: 근거 없는 설명에 추정 표시가 없음")
-    found.extend(interview_violations(questions, interview))
+    if with_questions:
+        found.extend(interview_violations(questions, interview))
+    elif interview:
+        found.append("면접 질문을 만들지 않는데 면접 항목이 있음")
     return found

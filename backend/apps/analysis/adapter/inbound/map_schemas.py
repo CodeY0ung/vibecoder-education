@@ -65,12 +65,15 @@ class SegmentSchema(_Part):
     target: str = Field(serialization_alias="to")
     steps: list[str]
     failure: bool
+    source_side: str | None = Field(default=None, serialization_alias="fromSide")
+    target_side: str | None = Field(default=None, serialization_alias="toSide")
 
 
 class IoSchema(_Part):
     receives: str
     passes: str
     branches: list[str]
+    side: str | None = None
 
 
 class MapNodeSchema(_Part):

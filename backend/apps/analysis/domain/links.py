@@ -18,6 +18,7 @@ _PREFIX = re.compile(
     r"""|@RequestMapping\(\s*(?:value\s*=\s*)?["']([^"']*)["']\s*\)\s*(?:public\s+)?class"""
 )
 _CLIENT_FILES = (".ts", ".tsx", ".js", ".jsx", ".vue", ".svelte", ".dart", ".swift", ".kt")
+_PACKAGE_FILES = (".go", ".java", ".kt", ".cs")  # 같은 폴더가 같은 패키지인 언어
 
 
 @dataclass(frozen=True)
@@ -109,6 +110,9 @@ def find_links(outline: Outline, texts: Mapping[str, str], found: tuple[Candidat
                 if target and target != a:
                     links[(a.id, target.id)] = Link(a.id, target.id, HTTP)
         reachable = {a.path, *by_path[a.path].references}
+        if a.path.endswith(_PACKAGE_FILES):  # 같은 폴더(같은 패키지)의 파일은 import 없이 부른다
+            folder = PurePosixPath(a.path).parent
+            reachable |= {p for p in by_path if PurePosixPath(p).parent == folder and p.endswith(_PACKAGE_FILES)}
         for b in found:
             if b == a or b.path not in reachable or len(b.name) <= 2 or (a.id, b.id) in links:
                 continue

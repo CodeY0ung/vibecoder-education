@@ -179,6 +179,23 @@ export function App() {
   );
   // 음성 설명의 강조는 해당 화면에 있을 때만 적용한다.
   const focus = view === "map" && step?.path.join("/") === path.join("/") ? step : null;
+  const explain = (
+    <section className="explain" data-spot={focus?.spot === "explain"}>
+      <h2>{node.flow ? "이 기능을 이렇게 설명하세요" : "이렇게 설명하세요"}</h2>
+      <p className="pitch">{node.pitch}</p>
+      {node.why && (
+        <dl>
+          <dt>{flowMap ? "이유" : "선택"}</dt>
+          <dd>{node.why.choice}</dd>
+          <dt>대안</dt>
+          <dd>{node.why.alternative}</dd>
+          <dt>{flowMap ? "약점" : "한계"}</dt>
+          <dd>{node.why.limit}</dd>
+        </dl>
+      )}
+    </section>
+  );
+  const questions = node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />;
   // 기능 화면은 코드가 단계에 있어, 고른 줄 해설이 어느 단계의 것인지로 지금 보는 코드를 안다
   const steps = node.children?.filter((c) => c.code) ?? [];
   const current = steps.find((c) => picked && c.code?.notes.includes(picked));
@@ -206,9 +223,12 @@ export function App() {
           {canInterview && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
         </nav>
         {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
-        <span className="score">
-          {total}개 중 <b>{ready}</b>개 준비됨
-        </span>
+        {/* 면접 질문을 만들지 않은 결과에는 질문 수를 보이지 않는다 */}
+        {total > 0 && (
+          <span className="score">
+            {total}개 중 <b>{ready}</b>개 준비됨
+          </span>
+        )}
         {/* 결과는 탭을 닫으면 사라지므로 PDF 저장을 늘 보이게 둔다 */}
         <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
         {account}
@@ -268,7 +288,6 @@ export function App() {
               <p>{node.summary}</p>
             </div>
 
-            {flowMap && depth === 0 && <Overview node={node} onOpen={(id) => go([id])} />}
             {node.flow && <Trace feature={node} onSelect={setPicked} />}
             {!flowMap && node.children && (
               <>
@@ -278,22 +297,15 @@ export function App() {
             )}
             {node.code && <CodeView code={node.code} focus={focus?.lines} onSelect={setPicked} />}
 
-            <section className="explain" data-spot={focus?.spot === "explain"}>
-              <h2>{node.flow ? "이 기능을 이렇게 설명하세요" : "이렇게 설명하세요"}</h2>
-              <p className="pitch">{node.pitch}</p>
-              {node.why && (
-                <dl>
-                  <dt>{flowMap ? "이유" : "선택"}</dt>
-                  <dd>{node.why.choice}</dd>
-                  <dt>대안</dt>
-                  <dd>{node.why.alternative}</dd>
-                  <dt>{flowMap ? "약점" : "한계"}</dt>
-                  <dd>{node.why.limit}</dd>
-                </dl>
-              )}
-            </section>
-
-            {node.questions.length > 0 && <Questions items={node.questions} known={known} toggle={toggle} />}
+            {/* 분석 결과의 첫 화면은 전체 구조, 기능 흐름, 설명을 탭으로 나눈다 */}
+            {flowMap && depth === 0 ? (
+              <Overview node={node} onOpen={(id) => go([id])} showExplain={focus?.spot === "explain"} explain={<>{explain}{questions}</>} />
+            ) : (
+              <>
+                {explain}
+                {questions}
+              </>
+            )}
           </main>
         </div>
       )}

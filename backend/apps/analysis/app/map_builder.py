@@ -37,12 +37,16 @@ _KINDS = {"receive": "받음", "change": "처리", "send": "넘김"}
 
 # 단계의 근거 판정. 확인되지 않은 이유를 나눠 세어야 무엇을 고칠지 안다
 PROVEN = "proven"
+REPAIRED = "repaired"  # 처음엔 확인되지 않았지만, 코드에 보이는 것만 남겨 다시 쓴 설명이 확인됨
 NAME_MISSING = "name_missing"  # 설명에 나온 코드 이름이 보낸 파일에 없음
 REJECTED = "rejected"  # 판정 LLM이 코드로 뒷받침되지 않는다고 함
 UNJUDGED = "unjudged"  # 판정 LLM이 그 단계를 빠뜨림
 VERIFY_FAILED = "verify_failed"  # 판정 호출이 실패함
 FEATURE_FAILED = "feature_failed"  # 기능 하나의 추적이 통째로 실패함
-VERDICTS = (PROVEN, NAME_MISSING, REJECTED, UNJUDGED, VERIFY_FAILED, FEATURE_FAILED)
+VERDICTS = (PROVEN, REPAIRED, NAME_MISSING, REJECTED, UNJUDGED, VERIFY_FAILED, FEATURE_FAILED)
+
+# 면접 질문과 면접 항목을 지도와 함께 만들지 (2026-12-15 사용자 결정으로 잠시 끔. 다시 켜려면 True)
+MAKE_QUESTIONS = False
 
 Parsed = TypeVar("Parsed")
 
@@ -55,9 +59,15 @@ class _Feature:
 
 
 class MapBuilder:
-    def __init__(self, gateway: LlmGateway) -> None:
+    def __init__(self, gateway: LlmGateway, questions: bool = MAKE_QUESTIONS) -> None:
         self._gateway = gateway
-        self._questions = QuestionBuilder(self._ask).make  # 면접 질문은 4번 면접 담당 파일에서 만든다
+        self.makes_questions = questions
+        made = QuestionBuilder(self._ask).make  # 면접 질문은 4번 면접 담당 파일에서 만든다
+
+        async def none(*_: Any) -> tuple[tuple[rules.Question, ...], tuple[rules.InterviewItem, ...]]:
+            return (), ()
+
+        self._questions = made if questions else none
 
     async def build(
         self, folder: Path, outline: Outline, name: str, on_step: Callable[[int], None] = lambda _: None,
@@ -86,12 +96,15 @@ class MapBuilder:
             # 숫자만 남긴다. 코드와 설명은 남기지 않는다
             logger.info("map quality %s", " ".join(f"{v}={counts[v]}" for v in VERDICTS))
             built = [node for node, _ in (t for t in traced if t is not None)]
-            items = [item for _, item in (t for t in traced if t is not None)]
+            items = [item for _, item in (t for t in traced if t is not None) if item is not None]
             if not built:
                 raise LlmFailed(_UNUSABLE)
-            root, more = await self._root(name, texts, built, rules.INTERVIEW_ITEMS - len(items))
+            on_step(3)  # 전체 구조와 소개는 전체 시간의 1/4~1/3이라 화면에 따로 보인다
+            root, more = await self._root(
+                name, texts, built, rules.INTERVIEW_ITEMS - len(items) if self.makes_questions else 0
+            )
             root, interview = replace(root, architecture=await blueprint), (*items, *more)
-            broken = rules.violations(root, interview)
+            broken = rules.violations(root, interview, with_questions=self.makes_questions)
             if broken:  # 우리가 만든 검사 문장과 노드 id뿐이다
                 logger.error("map invalid: %s", "; ".join(broken[:5]))
                 raise LlmFailed(_UNUSABLE)
@@ -214,7 +227,7 @@ class MapBuilder:
     async def _feature(
         self, feature: _Feature, outline: Outline, found: tuple[Candidate, ...], links: tuple[Link, ...],
         texts: Mapping[str, str], share: int, report: list[tuple[str, str, str]],
-    ) -> tuple[rules.MapNode, rules.InterviewItem] | None:
+    ) -> tuple[rules.MapNode, rules.InterviewItem | None] | None:
         bundle = neighbourhood(feature.starts, outline, found, links, texts, TRACE_CHARS)
         inside = {c.id for c in bundle}
         wiring = "\n".join(
@@ -239,17 +252,19 @@ class MapBuilder:
             )
             about = f"기능 이름: {feature.name}\n\n## 코드에서 확인한 단계\n{described}"
             # 설명과 질문은 같은 단계 목록만 보므로 함께 부른다
-            talk, (questions, items), verdicts = await asyncio.gather(
-                self._talk("explain", prompts.FEATURE_SYSTEM, about),
+            (talk, grounded), (questions, items), (verdicts, rewritten) = await asyncio.gather(
+                self._grounded_talk(about, described),
                 self._questions(feature.id, (feature.id,), about, share, 1, ()),
-                self._verify(children, "\n".join(texts[path] for path in {c.path for c in bundle})),
+                self._check(children, "\n".join(texts[path] for path in {c.path for c in bundle})),
             )
             report.extend((feature.id, step, verdict) for step, verdict in verdicts.items())
-            proven = {step for step, verdict in verdicts.items() if verdict == PROVEN}
+            proven = {step for step, verdict in verdicts.items() if verdict in (PROVEN, REPAIRED)}
             children = tuple(
-                replace(c, evidence=(_evidence(c),), inferred=False) if c.id in proven else c for c in children
+                replace(rewritten.get(c.id, c), evidence=(_evidence(c),), inferred=False) if c.id in proven else c
+                for c in children
             )
             # 기능의 설명과 질문은 단계 설명으로만 만들었다. 단계가 대부분 확인됐을 때만 확인된 것으로 본다
+            grounds: tuple[rules.Evidence, ...] = ()
             if len(proven) >= rules.PROVEN_SHARE * len(children):
                 grounds = tuple(dict.fromkeys(_evidence(c) for c in children if c.id in proven))
                 questions = tuple(replace(q, evidence=grounds, inferred=False) for q in questions)
@@ -261,8 +276,93 @@ class MapBuilder:
             id=feature.id, name=feature.name, tech=talk["tech"], summary=talk["summary"],
             pitch=rules.spoken(talk["definition"], talk["flow"], talk["caution"]), pos=rules.Position(50, 50),
             why=rules.Why(**talk["why"]), children=children, edges=edges, segments=segments, flow=True,
-            questions=questions, evidence=questions[0].evidence, inferred=questions[0].inferred,
-        ), items[0]
+            questions=questions,
+            # 설명에 단계 목록으로 확인되지 않은 부분이 남았으면 질문이 확인됐어도 기능 설명은 추정이다
+            evidence=grounds if grounds and grounded else None, inferred=not (grounds and grounded),
+        ), (items[0] if items else None)
+
+    async def _grounded_talk(self, about: str, described: str) -> tuple[dict[str, Any], bool]:
+        """기능 설명을 만들고, 단계 목록에 없는 사실이 섞였는지 판정한다. 섞인 부분은 한 번 고쳐 쓰고 다시 판정한다.
+
+        돌려주는 것: 설명, 모든 부분이 단계 목록으로 확인됐는지. 판정하지 못하면 확인되지 않은 것으로 본다.
+        """
+        talk = await self._talk("explain", prompts.FEATURE_SYSTEM, about)
+        parts = {
+            "definition": talk["definition"], "caution": talk["caution"],
+            **{f"flow-{n}": text for n, text in enumerate(talk["flow"])},
+            **{f"why-{key}": text for key, text in talk["why"].items()},
+        }
+        failed = await self._unsupported(parts, described)
+        if not failed:
+            return talk, failed is not None
+        listed = "\n".join(f"### {key}\n{parts[key]}" for key in failed)
+        try:
+            reply = await self._gateway.generate(LlmRequest(
+                "explain-fix", prompts.FIX_SYSTEM, f"## 코드에서 확인한 단계\n{described}\n\n## 고칠 부분\n{listed}",
+                prompts.FIX_SCHEMA, "low",
+            ))
+            fixed = {r["id"]: r["text"].strip() for r in reply.data["results"] if r["id"] in failed}
+        except (LlmFailed, KeyError, TypeError, AttributeError):
+            logger.warning("explain fix failed")
+            return talk, False
+        # 고친 글도 말하는 설명이므로 코드 이름이 섞이면 쓰지 않는다
+        if set(fixed) != set(failed) or any(not t or rules.code_names(t) for t in fixed.values()):
+            return talk, False
+        if await self._unsupported(fixed, described) != set():
+            return talk, False
+        flow = [fixed.get(f"flow-{n}", text) for n, text in enumerate(talk["flow"])]
+        why = {key: fixed.get(f"why-{key}", text) for key, text in talk["why"].items()}
+        return talk | {"definition": fixed.get("definition", talk["definition"]),
+                       "caution": fixed.get("caution", talk["caution"]), "flow": flow, "why": why}, True
+
+    async def _unsupported(self, parts: Mapping[str, str], described: str) -> set[str] | None:
+        """단계 목록으로 뒷받침되지 않는 부분의 id. 판정하지 못하면 None."""
+        listed = "\n".join(f"### {key}\n{text}" for key, text in parts.items() if text.strip())
+        if not listed:
+            return set()
+        try:
+            reply = await self._gateway.generate(LlmRequest(
+                "explain-check", prompts.GROUND_SYSTEM,
+                f"## 코드에서 확인한 단계\n{described}\n\n## 판정할 설명\n{listed}", prompts.VERIFY_SCHEMA, "low",
+            ))
+            judged = {r["id"]: r["supported"] is True for r in reply.data["results"]}
+        except (LlmFailed, KeyError, TypeError):
+            logger.warning("explain check failed")
+            return None
+        # 빠뜨린 부분도 확인되지 않은 것으로 본다
+        return {key for key, text in parts.items() if text.strip() and not judged.get(key, False)}
+
+    async def _check(
+        self, steps: tuple[rules.MapNode, ...], corpus: str
+    ) -> tuple[dict[str, str], dict[str, rules.MapNode]]:
+        """판정하고, 확인되지 않은 단계는 코드에 보이는 것만 남겨 한 번 다시 쓴 뒤 다시 판정한다.
+
+        다시 쓴 설명도 같은 판정을 통과해야 쓴다. 통과하지 못하면 처음 설명을 추정으로 둔다.
+        돌려주는 것: 단계 id -> 판정, 다시 써서 확인된 단계 id -> 고친 단계.
+        """
+        verdicts = await self._verify(steps, corpus)
+        failed = [s for s in steps if s.code and verdicts.get(s.id) in (REJECTED, NAME_MISSING)]
+        if not failed:
+            return verdicts, {}
+        prompt = "\n\n".join(
+            f"### {step.id}\n지금 설명: {step.summary}\n코드 ({step.code.path}):\n"
+            + snippets.numbered(step.code.source, 1, rules.MAX_CODE_LINES)
+            for step in failed if step.code
+        )
+        try:
+            reply = await self._gateway.generate(
+                LlmRequest("rewrite", prompts.REWRITE_SYSTEM, prompt, prompts.REWRITE_SCHEMA, "low")
+            )
+            texts = {r["id"]: r["does"].strip() for r in reply.data["results"]}
+        except (LlmFailed, KeyError, TypeError, AttributeError):  # 다시 쓰지 못하면 처음 판정 그대로
+            logger.warning("rewrite failed")
+            return verdicts, {}
+        candidates = tuple(replace(s, summary=texts[s.id]) for s in failed if texts.get(s.id))
+        if not candidates:
+            return verdicts, {}
+        again = await self._verify(candidates, corpus)
+        passed = {s.id: s for s in candidates if again.get(s.id) == PROVEN}
+        return verdicts | {step: REPAIRED for step in passed}, passed
 
     async def _verify(self, steps: tuple[rules.MapNode, ...], corpus: str) -> dict[str, str]:
         """단계 id -> 판정. 설명에 나온 이름이 코드에 있고(코드로 검사), 인용한 코드가 설명을 뒷받침해야 PROVEN이다."""
@@ -407,14 +507,15 @@ def _flow(
                 code=rules.CodeBlock(unit.path, first, snippets.excerpt(texts[unit.path], first, last), notes),
                 io=rules.Io(
                     readable(raw["receives"]), readable(raw["passes"]),
-                    tuple(readable(b) for b in raw["branches"]),
+                    tuple(readable(b) for b in raw["branches"]), rules.side(unit.path, texts[unit.path]),
                 ),
             )
             steps.append((node, unit.id, bool(segment["failure"])))
             ids.append(node_id)
         if ids:
+            sides = [segment.get(key) if segment.get(key) in rules.SIDES else None for key in ("from_side", "to_side")]
             segments.append(rules.Segment(
-                readable(segment["from"]), readable(segment["to"]), tuple(ids), bool(segment["failure"])
+                readable(segment["from"]), readable(segment["to"]), tuple(ids), bool(segment["failure"]), *sides
             ))
     if not steps:
         raise ValueError(
