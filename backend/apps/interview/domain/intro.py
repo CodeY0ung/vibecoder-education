@@ -3,6 +3,7 @@
 1분 소개가 3분 소개의 앞부분이 되도록, 모델은 1분 소개와 3분 소개의 뒷부분을 따로 쓰고 코드가 잇는다.
 문장마다 왜 필요한지(purpose)와 어디서 왔는지(from)를 붙인다. 출처는 보낸 이름만 인정한다.
 """
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -99,3 +100,41 @@ def intro(raw: dict[str, Any], project: Part, features: Sequence[Part]) -> Intro
     rest = _lines(raw["rest"], known, project.name)
     confirm = tuple(dict.fromkeys(c.strip() for c in raw["toConfirm"] if c.strip()))[:MAX_CONFIRM]
     return Intro(one, one + rest, confirm)
+
+
+# ── 내가 맡은 역할, 어려웠던 문제와 해결 과정 다듬기 ──
+
+MAX_MISSING = 5
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+class Rejected(ValueError):
+    """다듬은 글이 적은 내용을 벗어났다. 다시 시도한다."""
+
+
+@dataclass(frozen=True)
+class Polished:
+    text: str
+    missing: tuple[str, ...]  # 면접에서 물을 만한데 적지 않은 부분. 글에 지어 넣지 않고 따로 알린다
+
+
+LIMITS = {"role": (MAX_ROLE_CHARS, "역할"), "story": (MAX_STORY_CHARS, "문제와 해결 과정")}
+
+
+def check_note(field: str, text: str) -> None:
+    limit, name = LIMITS[field]
+    if len(text) > limit:
+        raise TooLarge(f"{name}은 {limit}자까지 적을 수 있습니다.")
+
+
+def polished(raw: dict[str, Any], original: str, field: str = "story") -> Polished:
+    """모델이 다듬은 글을 받는다. 적지 않은 숫자가 생기거나 칸보다 길면 Rejected, 형식이 다르면 ValueError."""
+    text = raw["text"].strip()
+    if not text:
+        raise ValueError("다듬은 글이 비어 있음")
+    if len(text) > LIMITS[field][0]:
+        raise Rejected("너무 긺")
+    if set(_NUMBER.findall(text)) - set(_NUMBER.findall(original)):
+        raise Rejected("적지 않은 숫자가 생김")
+    missing = tuple(dict.fromkeys(m.strip() for m in raw["missing"] if m.strip()))[:MAX_MISSING]
+    return Polished(text, missing)
