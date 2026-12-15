@@ -1,0 +1,42 @@
+"""질문 난이도: 모델이 적은 level을 읽고, 면접 항목은 심화·압박 질문을 먼저 고른다."""
+import asyncio
+
+from apps.analysis.adapter.inbound.question_schemas import QuestionSchema
+from apps.analysis.app import question_prompts as prompts
+from apps.analysis.app.question_builder import QuestionBuilder
+
+POINT = {"label": "핵심", "why": "이유", "follow": "꼬리", "keywords": ["잠금"]}
+
+
+def made(levels):
+    return {"questions": [
+        {"q": f"질문 {n}?", "level": level, "weak": "얕은 답", "strong": "좋은 답", "followUp": "",
+         "points": [POINT, {**POINT, "label": "둘째"}]}
+        for n, level in enumerate(levels, 1)
+    ]}
+
+
+def build(reply, count, picks):
+    async def ask(feature, system, prompt, schema, effort, parse, again=None):
+        return parse(reply)
+    return asyncio.run(QuestionBuilder(ask).make("join", ("join",), "설명", count, picks, ()))
+
+
+def test_levels_are_read_and_odd_values_become_two():
+    questions, _ = build(made([1, "어려움", 3, 7]), 4, 1)
+    assert [q.level for q in questions] == [1, 2, 3, 2]
+    assert QuestionSchema.model_validate(questions[0], from_attributes=True).model_dump(by_alias=True)["level"] == 1
+
+
+def test_interview_items_prefer_harder_questions():
+    _, items = build(made([1, 1, 3, 2]), 4, 2)
+    assert [item.question_id for item in items] == ["join-q3", "join-q4"]
+
+
+def test_basic_questions_are_used_when_there_is_nothing_harder():
+    _, items = build(made([1, 1]), 2, 2)
+    assert [item.question_id for item in items] == ["join-q1", "join-q2"]
+
+
+def test_schema_asks_for_a_level():
+    assert "level" in prompts.QUESTION_SCHEMA["properties"]["questions"]["items"]["required"]

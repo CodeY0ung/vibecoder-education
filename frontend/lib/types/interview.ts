@@ -12,6 +12,8 @@ export type Question = {
   evidence?: Evidence[];
   /** 근거 없이 추정한 내용 */
   inferred?: boolean;
+  /** 난이도: 1 기본, 2 심화, 3 압박. 예시 프로젝트와 이전에 만든 결과에는 없다 */
+  level?: 1 | 2 | 3;
 };
 
 /** 면접관 모드에서 묻는 질문 하나. 형식은 docs/specs/api.md의 InterviewItem */
@@ -30,13 +32,34 @@ export type EvaluateRequest = {
   sources: Source[];
 };
 
+export type Verdict = "used" | "mentioned" | "notUsed";
+
 export type EvaluateResponse = {
   results: {
-    verdict: "used" | "mentioned" | "notUsed";
+    verdict: Verdict;
     hit: boolean;
     quote: string | null;
     reason: string;
     evidence: Evidence[];
   }[];
   followUp: string | null;
+};
+
+/** 면접 준비의 1분·3분 소개를 만들 때 보내는 설명. 코드는 보내지 않는다. 형식은 docs/specs/api-interview.md */
+type IntroPart = {
+  name: string;
+  tech: string;
+  summary: string;
+  pitch?: string;
+  why?: { choice: string; alternative: string; limit: string } | null;
+};
+
+export type IntroRequest = { project: IntroPart; features: IntroPart[]; role: string };
+
+export type IntroResponse = {
+  oneMinute: string;
+  /** 1분 소개로 시작한다 */
+  threeMinute: string;
+  /** 근거가 없어 본인이 직접 채워야 하는 부분 */
+  toConfirm: string[];
 };

@@ -5,8 +5,10 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import ConfigDict
 
 from apps.interview.app.evaluate_service import EvaluateService
-from apps.interview.dependencies import get_evaluate_service
+from apps.interview.app.intro_service import IntroService
+from apps.interview.dependencies import get_evaluate_service, get_intro_service
 from apps.interview.domain import evaluation as rules
+from apps.interview.domain import intro as made
 from core import consent, metrics
 from core.auth import CurrentUser, get_current_user
 from core.schema import ApiModel
@@ -87,3 +89,51 @@ async def evaluate(
         result="; ".join(f"{point.label}={item.verdict}:{item.quote or ''}" for point, item in zip(body.points, result.results)),
     )
     return EvaluateResponse.model_validate(result)
+
+
+class WhySchema(ApiModel):
+    choice: str
+    alternative: str
+    limit: str
+
+
+class PartSchema(ApiModel):
+    name: str
+    tech: str
+    summary: str
+    pitch: str = ""
+    why: WhySchema | None = None
+
+    def part(self) -> made.Part:
+        why = made.Why(self.why.choice, self.why.alternative, self.why.limit) if self.why else None
+        return made.Part(self.name, self.tech, self.summary, self.pitch, why)
+
+
+class IntroRequest(ApiModel):
+    project: PartSchema
+    features: list[PartSchema]
+    role: str = ""
+
+
+class IntroResponse(_Out):
+    one_minute: str
+    three_minute: str
+    to_confirm: list[str]
+
+
+@router.post("/intro", response_model=IntroResponse)
+async def make_intro(
+    body: IntroRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+) -> IntroResponse:
+    """면접 준비 화면의 1분·3분 소개. 코드는 받지 않고 분석 결과의 설명만 받는다."""
+    started = time.monotonic()
+    try:
+        result = await service.make(
+            body.project.part(), [f.part() for f in body.features], body.role,
+            client=request.client.host if request.client else "unknown",
+        )
+    except rules.EvaluationError as error:
+        metrics.record("intro", ok=False, reason=type(error).__name__)
+        raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record("intro", ok=True, ms=int((time.monotonic() - started) * 1000), confirm=len(result.to_confirm))
+    return IntroResponse.model_validate(result)

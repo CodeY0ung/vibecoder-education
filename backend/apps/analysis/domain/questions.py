@@ -8,6 +8,9 @@ from apps.analysis.domain.evidence import Evidence
 MAX_QUESTIONS = 15  # 지도 전체의 질문 수 (FR-10)
 INTERVIEW_ITEMS = 6  # 면접관 모드에서 묻는 질문 수
 MAX_KEYWORDS = 5
+# 질문 난이도: 1 기본(무엇을 어떻게), 2 심화(왜 이렇게, 다른 방법), 3 압박(실패, 동시성, 규모, 보안, 한계)
+LEVELS = (1, 2, 3)
+DEFAULT_LEVEL = 2
 
 
 @dataclass(frozen=True)
@@ -19,6 +22,7 @@ class Question:
     follow_up: str | None = None
     evidence: tuple[Evidence, ...] | None = None
     inferred: bool = True  # 근거가 확인되지 않은 답변은 추정이다
+    level: int = DEFAULT_LEVEL  # LEVELS 중 하나
 
 
 @dataclass(frozen=True)
@@ -41,6 +45,11 @@ class InterviewItem:
 def question_share(features: int) -> int:
     """기능 하나에 두는 질문 수. 남는 질문은 전체(root)에 둔다."""
     return {1: 6, 2: 5, 3: 4, 4: 3}.get(features, 2)
+
+
+def level(value: object) -> int:
+    """모델이 적은 난이도. 모양이 다르면 심화로 둔다."""
+    return value if isinstance(value, int) and value in LEVELS else DEFAULT_LEVEL
 
 
 def keywords(words: Iterable[str]) -> tuple[str, ...]:

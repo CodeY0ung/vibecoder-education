@@ -2,6 +2,17 @@
 
 공통 규칙(JSON 이름, 오류 형식, 로그인 쿠키)과 API 목록은 [api.md](api.md)에 있습니다. 이 문서는 윤성혜 담당입니다.
 
+## 질문의 난이도
+
+지도의 질문(`MapNode.questions`, [api-quality.md](api-quality.md))에 선택 필드 하나가 더해집니다. 질문 형식은 4번이 정합니다.
+
+```ts
+level?: 1 | 2 | 3;                     // 1 기본(무엇을 어떻게), 2 심화(왜, 다른 방법), 3 압박(실패, 동시성, 규모, 보안, 한계)
+```
+
+- 새 분석 결과는 모든 질문에 `level`이 있습니다. 예시 프로젝트와 이전 결과에는 없을 수 있고, 화면은 없으면 2로 봅니다.
+- 면접 항목은 심화(2)와 압박(3) 질문에서 먼저 고릅니다. 화면은 3개를 물을 때 난이도를 섞어 고르고 쉬운 질문부터 묻습니다.
+
 ## 면접 형식: InterviewItem (FR-17, FR-18)
 
 ```ts
@@ -43,8 +54,42 @@ type EvaluateResponse = {
 
 - `used`는 그 핵심을 실제로 했거나 설명함, `mentioned`는 단어만 언급함, `notUsed`는 안 했다고 말했거나 다루지 않음입니다.
 - `quote`는 서버 코드가 답변에 실제로 있는지 확인합니다. 확인되지 않으면 `hit`는 false입니다.
+- 인용문이 그 핵심을 하지 않았다거나 모른다고 말하면 서버 코드가 `used`를 `notUsed`로 바꿉니다. 코드가 판정을 바꾸면 `reason`도 그 까닭으로 바뀝니다.
+- `reason`은 판정의 이유이고, 짚지 못한 핵심이면 무엇을 더 말해야 하는지를 담습니다. 화면은 `reason`, `quote`, `evidence`를 함께 보여 줍니다.
+- `followUp`은 짚지 못한 핵심을 묻는 질문일 때만 있습니다. `null`이면 화면은 빠진 핵심의 `follow`를 씁니다.
 - 서버는 답변을 저장하거나 로그에 남기지 않습니다.
 - 요청 한도를 넘으면 429, LLM 호출에 실패하면 502입니다. 프론트는 오류이거나 15초 안에 응답이 없으면 `keywords` 판정으로 이어 갑니다.
+
+## POST /api/interview/intro: 면접 준비의 1분·3분 소개
+
+면접 준비 화면에서 "1분·3분 소개 만들기"를 누를 때 부릅니다. 분석 과정과는 따로 돌아갑니다.
+
+```ts
+type IntroPart = {
+  name: string;
+  tech: string;
+  summary: string;
+  pitch?: string;
+  why?: { choice: string; alternative: string; limit: string } | null;
+};
+
+type IntroRequest = {
+  project: IntroPart;                  // 지도의 root
+  features: IntroPart[];               // root의 children, 10개까지
+  role: string;                        // 사용자가 적은 본인 역할, 300자까지. 없으면 ""
+};
+
+type IntroResponse = {
+  oneMinute: string;                   // 공백 포함 약 300자
+  threeMinute: string;                 // oneMinute로 시작하고 약 900자
+  toConfirm: string[];                 // 근거가 없어 본인이 직접 채워야 하는 부분
+};
+```
+
+- 코드는 보내지 않고 분석 결과의 설명만 보냅니다. 서버는 받은 설명과 역할, 만든 소개를 저장하거나 로그에 남기지 않습니다.
+- 분석 결과에 없는 기능, 수치, 성과, 만든 이유는 지어내지 않고 "(확인 필요)"로 남기며 `toConfirm`에 적습니다. 역할이 비어 있으면 역할도 "(확인 필요)"입니다.
+- 3분 소개는 서버 코드가 1분 소개 뒤에 모델이 쓴 뒷부분을 이어 붙여 만듭니다. 그래서 1분 소개가 늘 3분 소개의 앞부분입니다.
+- 설명이 1만 2천 자를 넘거나 역할이 300자를 넘으면 413, 같은 주소에서 10분에 20번을 넘으면 429, LLM 호출에 실패하면 502입니다. 화면은 45초를 기다립니다.
 
 ## PDF 내보내기와 불러오기 (FR-29): 브라우저에서 처리
 
