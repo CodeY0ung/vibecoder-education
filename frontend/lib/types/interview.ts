@@ -12,7 +12,7 @@ export type Question = {
   evidence?: Evidence[];
   /** 근거 없이 추정한 내용 */
   inferred?: boolean;
-  /** 난이도: 1 기본, 2 심화, 3 압박. 예시 프로젝트와 이전에 만든 결과에는 없다 */
+  /** 난이도: 1 기본, 2 심화, 3 압박. 이전에 만든 결과에는 없다 */
   level?: 1 | 2 | 3;
 };
 
