@@ -13,15 +13,19 @@ SECONDS = 14.0
 
 
 class CoreJudge(Judge):
-    def __init__(self, inner: llm.Llm, seconds: float = SECONDS) -> None:
+    def __init__(
+        self, inner: llm.Llm, seconds: float = SECONDS, label: str = "evaluate", max_tokens: int = 4_000
+    ) -> None:
         self._inner = inner
         self._seconds = seconds
+        self._label = label  # 사용 지표와 로그에서 기능을 나누는 이름
+        self._max_tokens = max_tokens
 
     async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
         started, outcome = time.monotonic(), "ok"
         try:
             async with asyncio.timeout(self._seconds):
-                result = await self._inner.generate(llm.Call(system, prompt, schema, "low", 4_000, label="evaluate"))
+                result = await self._inner.generate(llm.Call(system, prompt, schema, "low", self._max_tokens, label=self._label))
             return result.data
         except TimeoutError as error:
             outcome = "timeout"
@@ -30,4 +34,4 @@ class CoreJudge(Judge):
             outcome = "failed"
             raise JudgeFailed(str(error)) from error
         finally:  # 답변과 결과는 남기지 않는다
-            logger.info("llm feature=evaluate outcome=%s seconds=%.1f", outcome, time.monotonic() - started)
+            logger.info("llm feature=%s outcome=%s seconds=%.1f", self._label, outcome, time.monotonic() - started)

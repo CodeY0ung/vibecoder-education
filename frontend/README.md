@@ -1,7 +1,7 @@
 # 바이브온 (VibeOn) 프론트
 
 바이브코딩으로 만든 프로젝트를 구조 지도, 코드 해설, 모의 면접으로 설명할 수 있게 돕는 웹의 **프론트엔드**입니다.
-서버(clone, 분석, LLM, 대기열, 삭제)는 백엔드·AI·인프라 담당이 만들고, 이 저장소는 화면만 다룹니다.
+이 폴더는 화면만 다룹니다. 서버(clone, 분석, LLM, 대기열, 삭제)는 `backend/`에 있고, 기능별 담당은 저장소 루트의 `CLAUDE.md`에 있습니다.
 
 ## 실행
 
@@ -65,8 +65,8 @@ docs/
 | `components/start/Start.tsx` 폴더 업로드 | 크기·파일 수 확인까지만 | 브라우저에서 zip으로 묶어 업로드 |
 | `components/account/Login.tsx` | 어떤 버튼이든 첫 로그인으로 보고 가입 화면을 띄움, 로그인 상태는 메모리에만 | OAuth (처리 위치는 미정) |
 | `components/account/UserMenu.tsx` 탈퇴 | 확인 후 로그아웃만 | 서버 탈퇴 API |
-| `lib/mock/diagrams.ts` | 예시 ERD·흐름 고정 | 분석 결과의 ERD·흐름 데이터 (`lib/types.ts`의 `Erd`, `Flow`) |
-| `lib/mock/*` | 예시 프로젝트 "모여봐" 고정 | 분석 결과 JSON. `lib/types.ts`의 `MapNode` 형태면 화면을 그대로 씀 |
+| `lib/mock/diagrams.ts` | 예시 ERD·흐름 고정 | 분석 결과의 ERD·흐름 데이터 (`lib/types/map.ts`의 `Erd`, `Flow`) |
+| `lib/mock/*` | 예시 프로젝트 "모여봐" 고정 | 분석 결과 JSON. `lib/types/map.ts`의 `MapNode` 형태면 화면을 그대로 씀 |
 
 ## 지켜야 할 규칙 (팀 결정)
 

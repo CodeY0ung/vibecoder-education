@@ -1,4 +1,4 @@
-"""GitHub OAuth. 비공개 저장소를 읽으려면 repo 권한이 필요하다(OAuth App은 읽기만 따로 받을 수 없다)."""
+"""GitHub OAuth. 평소에는 read:user만 받고, 비공개 저장소를 연결할 때만 repo를 받는다(OAuth App은 읽기만 따로 받을 수 없다)."""
 from urllib.parse import urlencode
 
 import httpx
@@ -19,11 +19,11 @@ class GitHubOAuth(IdentityProvider):
         self._callback_url = callback_url
         self._transport = transport
 
-    def authorize_url(self, state: str) -> str:
+    def authorize_url(self, state: str, repo: bool = False) -> str:
         if not self._client_id or not self._client_secret:
             raise NotConfigured("GitHub 로그인이 아직 설정되지 않았습니다.")
         query = urlencode({
-            "client_id": self._client_id, "redirect_uri": self._callback_url, "scope": "read:user repo", "state": state,
+            "client_id": self._client_id, "redirect_uri": self._callback_url, "scope": "read:user repo" if repo else "read:user", "state": state,
         })
         return f"https://github.com/login/oauth/authorize?{query}"
 
@@ -36,7 +36,10 @@ class GitHubOAuth(IdentityProvider):
                     data={"client_id": self._client_id, "client_secret": self._client_secret, "code": code,
                           "redirect_uri": self._callback_url},
                 )
-                token = granted.json().get("access_token") if granted.status_code == 200 else None
+                body = granted.json() if granted.status_code == 200 else {}
+                token = body.get("access_token")
+                # 사용자가 실제로 허락한 권한. 요청한 것과 다를 수 있어 응답을 믿는다
+                scopes = {name.strip() for name in str(body.get("scope") or "").split(",")}
                 if not token:
                     raise LoginFailed(_FAILED)
                 found = await client.get(
@@ -49,4 +52,5 @@ class GitHubOAuth(IdentityProvider):
             raise LoginFailed(_FAILED) from error
         if not user.get("id"):
             raise LoginFailed(_FAILED)
-        return Profile("github", str(user["id"]), user.get("name") or user.get("login") or "GitHub 사용자", token)
+        name = user.get("name") or user.get("login") or "GitHub 사용자"
+        return Profile("github", str(user["id"]), name, token, repo_access="repo" in scopes)

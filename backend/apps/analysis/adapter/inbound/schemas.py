@@ -1,138 +1,16 @@
+"""분석 요청과 작업 응답의 JSON 스키마. 1번 분석 입력·속도 담당 파일이다. 지도는 map_schemas.py, 질문은 question_schemas.py."""
 from datetime import datetime
 from typing import Any
 
-from pydantic import ConfigDict, Field
-
+from apps.analysis.adapter.inbound.map_schemas import MapNodeSchema
+from apps.analysis.adapter.inbound.question_schemas import InterviewItemSchema
+from apps.analysis.adapter.inbound.schemas_base import _Part
 from apps.analysis.domain.job import Analysis, Status
-from apps.analysis.domain.map import MapNode
 from core.schema import ApiModel
 
 
 class CreateAnalysisRequest(ApiModel):
     source_url: str
-
-
-class _Part(ApiModel):
-    model_config = ConfigDict(from_attributes=True)
-
-
-class PositionSchema(_Part):
-    x: float
-    y: float
-
-
-class WhySchema(_Part):
-    choice: str
-    alternative: str
-    limit: str
-
-
-class EdgeSchema(_Part):
-    # from, to는 파이썬 예약어라 별칭으로 내보낸다
-    source: str = Field(serialization_alias="from")
-    target: str = Field(serialization_alias="to")
-    label: str
-    guessed: bool
-
-
-class PartSchema(_Part):
-    id: str
-    layer: int
-    name: str
-    tech: str
-    summary: str
-
-
-class LinkSchema(_Part):
-    source: str = Field(serialization_alias="from")
-    target: str = Field(serialization_alias="to")
-    label: str
-
-
-class ArchitectureSchema(_Part):
-    parts: list[PartSchema]
-    links: list[LinkSchema]
-
-
-class NoteSchema(_Part):
-    start: int = Field(serialization_alias="from")
-    end: int = Field(serialization_alias="to")
-    title: str
-    body: str
-
-
-class EvidenceSchema(_Part):
-    path: str
-    start_line: int
-    end_line: int
-
-
-class QuestionSchema(_Part):
-    id: str
-    q: str
-    weak: str
-    strong: str
-    follow_up: str | None = None
-    evidence: list[EvidenceSchema] | None = None
-    inferred: bool
-
-
-class PointSchema(_Part):
-    label: str
-    why: str
-    follow: str
-    keywords: list[str]
-
-
-class InterviewItemSchema(_Part):
-    question_id: str
-    path: list[str]
-    points: list[PointSchema]
-
-
-class CodeSchema(_Part):
-    path: str
-    start_line: int
-    source: str
-    notes: list[NoteSchema]
-
-
-class SegmentSchema(_Part):
-    source: str = Field(serialization_alias="from")
-    target: str = Field(serialization_alias="to")
-    steps: list[str]
-    failure: bool
-
-
-class IoSchema(_Part):
-    receives: str
-    passes: str
-    branches: list[str]
-
-
-class MapNodeSchema(_Part):
-    id: str
-    name: str
-    tech: str
-    summary: str
-    pitch: str
-    why: WhySchema | None = None
-    pos: PositionSchema
-    children: list["MapNodeSchema"] | None = None
-    edges: list[EdgeSchema] | None = None
-    code: CodeSchema | None = None
-    flow: bool | None = None
-    architecture: ArchitectureSchema | None = None
-    segments: list[SegmentSchema] | None = None
-    io: IoSchema | None = None
-    questions: list[QuestionSchema]
-    evidence: list[EvidenceSchema] | None = None
-    inferred: bool
-
-    @classmethod
-    def dump(cls, node: MapNode) -> dict[str, Any]:
-        """응답에 넣는 JSON. 값이 없는 항목은 뺀다."""
-        return cls.model_validate(node).model_dump(by_alias=True, exclude_none=True)
 
 
 class SourceSchema(_Part):

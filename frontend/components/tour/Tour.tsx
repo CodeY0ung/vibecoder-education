@@ -203,7 +203,7 @@ export function Tour() {
         <p>
           {guest
             ? "둘러보고, 묻고, 답해 봤습니다. 이제 로그인하고 내 프로젝트로 해 보세요."
-            : "둘러보고, 묻고, 답해 봤습니다. “면접 전 요약”에서 아직 준비 안 된 질문을 확인해 보세요."}
+            : "둘러보고, 묻고, 답해 봤습니다. “면접 준비”에서 아직 준비 안 된 질문을 확인해 보세요."}
         </p>
         <div className="actions">
           {guest ? (
@@ -212,7 +212,7 @@ export function Tour() {
             </button>
           ) : (
             <button className="primary" onClick={() => { finish(); window.location.hash = "#/summary"; }}>
-              면접 전 요약 보기
+              면접 준비 보기
             </button>
           )}
           <button className="link" onClick={finish}>닫기</button>

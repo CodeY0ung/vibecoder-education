@@ -1,8 +1,22 @@
 """지도의 형식과 코드로 정하는 규칙. 기준은 docs/specs/api.md의 MapNode."""
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+# 근거는 evidence.py, 질문과 면접 항목은 questions.py(4번 면접 담당)에 있다. 다른 파일이 rules.Question처럼 쓰던 이름도 그대로 쓸 수 있게 가져 둔다.
+from apps.analysis.domain.evidence import Evidence
+from apps.analysis.domain.questions import (  # noqa: F401
+    INTERVIEW_ITEMS,
+    MAX_QUESTIONS,
+    InterviewItem,
+    Point,
+    Question,
+    interview_violations,
+    keywords,
+    question_share,
+    same_question,
+)
 
 MAX_FEATURES = 5  # 기능 수
 MAX_STEPS = 10  # 지시문에 적는 성공 길의 단계 수
@@ -12,9 +26,6 @@ HARD_FAILURE_STEPS = 4  # 실패 길은 따로 세어 성공 길이 길어도 �
 MAX_PARTS = 6  # 전체 구조의 부품 수
 MAX_CODE_LINES = 80
 MAX_NOTES = 5
-MAX_QUESTIONS = 15  # 지도 전체의 질문 수 (FR-10)
-INTERVIEW_ITEMS = 6  # 면접관 모드에서 묻는 질문 수
-MAX_KEYWORDS = 5
 PROVEN_SHARE = 0.8  # 아래 설명 중 이만큼이 확인되면 그것으로 만든 위의 설명도 확인된 것으로 본다
 # 코드로 알 수 없는 동기와 역할은 지어내지 않고 본인이 채우게 둔다
 INTRO_BLANK = "만든 이유는 [직접 채우기]이고, 제가 맡은 역할은 [직접 채우기]입니다."
@@ -97,43 +108,6 @@ class Io:
 
 
 @dataclass(frozen=True)
-class Evidence:
-    """설명의 근거가 되는 저장소의 파일과 줄."""
-
-    path: str
-    start_line: int
-    end_line: int
-
-
-@dataclass(frozen=True)
-class Question:
-    id: str
-    q: str
-    weak: str  # 흔히 나오는 얕은 답변
-    strong: str  # 현업자가 납득하는 답변
-    follow_up: str | None = None
-    evidence: tuple[Evidence, ...] | None = None
-    inferred: bool = True  # 근거가 확인되지 않은 답변은 추정이다
-
-
-@dataclass(frozen=True)
-class Point:
-    """면접 답변에서 짚어야 하는 핵심."""
-
-    label: str
-    why: str
-    follow: str  # 빠졌을 때의 꼬리 질문
-    keywords: tuple[str, ...]  # 판정 요청이 실패했을 때 화면이 쓰는 낱말
-
-
-@dataclass(frozen=True)
-class InterviewItem:
-    question_id: str
-    path: tuple[str, ...]  # 질문이 있는 노드까지의 id (root 제외)
-    points: tuple[Point, ...]
-
-
-@dataclass(frozen=True)
 class MapNode:
     id: str
     name: str
@@ -152,22 +126,6 @@ class MapNode:
     questions: tuple[Question, ...] = ()  # root와 기능에만
     evidence: tuple[Evidence, ...] | None = None  # 확인된 근거. 없으면 inferred는 True다
     inferred: bool = True
-
-
-def question_share(features: int) -> int:
-    """기능 하나에 두는 질문 수. 남는 질문은 전체(root)에 둔다."""
-    return {1: 6, 2: 5, 3: 4, 4: 3}.get(features, 2)
-
-
-def keywords(words: Iterable[str]) -> tuple[str, ...]:
-    """소문자, 공백 없음, 겹치지 않게."""
-    cleaned = (re.sub(r"\s+", "", word).lower() for word in words)
-    return tuple(dict.fromkeys(word for word in cleaned if len(word) >= 2))[:MAX_KEYWORDS]
-
-
-def same_question(text: str) -> str:
-    """겹치는 질문을 찾을 때 견주는 모양."""
-    return re.sub(r"[\W_]+", "", text).lower()
 
 
 def grid(count: int) -> list[Position]:
@@ -304,10 +262,5 @@ def violations(root: MapNode, interview: Sequence[InterviewItem]) -> list[str]:
         for item in (node, *node.questions):
             if not item.evidence and not item.inferred:
                 found.append(f"9 {item.id}: 근거 없는 설명에 추정 표시가 없음")
-    if len(interview) != INTERVIEW_ITEMS:
-        found.append(f"면접 항목이 {INTERVIEW_ITEMS}개가 아님")
-    for item in interview:
-        tidy = all(p.keywords and all(k == re.sub(r"\s+", "", k).lower() for k in p.keywords) for p in item.points)
-        if questions.get(item.question_id) != item.path or not 2 <= len(item.points) <= 3 or not tidy:
-            found.append(f"면접 항목 {item.question_id}: 질문 위치, 핵심 수, 낱말 중 맞지 않는 것이 있음")
+    found.extend(interview_violations(questions, interview))
     return found

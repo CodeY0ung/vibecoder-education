@@ -5,6 +5,7 @@ import { replayTour } from "../tour/Tour";
 import type { User } from "../account/Login";
 import { parseResult, type Result } from "@/lib/loadResult";
 import { track } from "@/lib/track";
+import { API_BASE } from "@/lib/api";
 import { cancelAnalysis, submitProject, waitForMap, type Project } from "@/lib/analysis";
 import { keep, zipFolder } from "@/lib/zipFolder";
 import type { MapNode } from "@/lib/types";
@@ -15,9 +16,9 @@ const RESULT_LIMIT = 20 * 1024 * 1024;
 
 const STEPS = [
   "파일 구조 읽는 중",
-  "기능과 실행 순서 찾는 중",
-  "코드 설명 만드는 중",
-  "면접 질문 만드는 중",
+  "기능 찾는 중",
+  "실행 흐름과 설명 만드는 중",
+  "전체 소개와 면접 질문 만드는 중",
 ];
 
 const MB = 1024 * 1024;
@@ -33,7 +34,7 @@ export const DRAFT_KEY = "vibeon-draft";
 const LAYERS = ["전체 구조", "영역", "기능과 코드"];
 
 export function Start({
-  onDone, onLoad, user, canKeep,
+  onDone, onLoad, user, canKeep, account,
 }: {
   onDone: () => void;
   /** keep: 이 프로젝트의 질문과 답변을 보관해도 된다고 골랐는지 */
@@ -41,6 +42,8 @@ export function Start({
   user: User | null;
   /** 질문과 답변 보관에 동의한 사용자인지 (선택 동의) */
   canKeep: boolean;
+  /** 헤더와 같은 계정 메뉴. 로그인 직후 시작 화면으로 튕긴 것처럼 보이지 않게 보여 준다 */
+  account: React.ReactNode;
 }) {
   const [keepTexts, setKeepTexts] = useState(false);
   // 지금은 로그인 없이도 분석할 수 있다. 다시 로그인한 사람만 하게 하려면 LOGIN_REQUIRED를 true로 바꾼다
@@ -93,6 +96,12 @@ export function Start({
     const data = await zipFolder(picked!.files!);
     if (data.size > ZIP_LIMIT) throw new Error(`폴더를 압축해도 ${mb(data.size)}예요. 30MB 이하가 되도록 필요 없는 파일을 빼 주세요.`);
     return { kind: "zip", name: picked!.name + ".zip", data };
+  }
+
+  // 연결하고 돌아오면 입력한 주소가 다시 채워진다
+  function connectRepo() {
+    sessionStorage.setItem(DRAFT_KEY, url.trim());
+    window.location.href = `${API_BASE}/api/auth/github/login?repo=1`;
   }
 
   async function analyze() {
@@ -228,7 +237,7 @@ export function Start({
 
   return (
     <main className="start">
-      {!user && <a className="start-login" href="#/login">로그인</a>}
+      <div className="start-account">{account}</div>
       <div className="start-copy">
         <p className="start-brand">바이브온</p>
         <h1>
@@ -245,7 +254,14 @@ export function Start({
           <div className="run" role="alert">
             <h2>분석하지 못했어요</h2>
             <p>{failed}</p>
+            {/* 평소 로그인은 비공개 저장소 권한이 없어서, 비공개 저장소는 여기서 권한을 한 번 더 받는다 */}
+            {user && !user.repoAccess && mode === "github" && (
+              <p className="hint">비공개 저장소라면 GitHub에서 저장소 읽기 권한을 한 번 더 허락해야 분석할 수 있어요.</p>
+            )}
             <div className="row">
+              {user && !user.repoAccess && mode === "github" && (
+                <button type="button" className="primary" onClick={connectRepo}>비공개 저장소 연결</button>
+              )}
               <button type="button" className="primary" onClick={() => void analyze()}>다시 시도</button>
               <button type="button" className="link" onClick={() => setFailed("")}>다른 프로젝트 넣기</button>
             </div>
