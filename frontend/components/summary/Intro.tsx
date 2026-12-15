@@ -375,12 +375,13 @@ export function Intro({ project }: { project: MapNode }) {
     }
   }
 
-  const step = { fontSize: ".8rem", fontWeight: 800, color: "var(--muted)", marginTop: "1.4rem" } as const;
+  const step = { fontSize: "1.05rem", fontWeight: 800, margin: "0 0 .2rem" } as const;
+  const block = { background: "var(--paper)", borderRadius: 12, padding: "1.1rem 1.3rem", margin: ".9rem 0" } as const;
 
   return (
     <section>
       <h2>1분 · 3분 소개</h2>
-      <details>
+      <details style={{ ...block, padding: ".8rem 1.3rem" }}>
         <summary>왜 두 가지 버전이 필요한가요?</summary>
         <p>면접에서는 같은 프로젝트라도 질문의 깊이가 다릅니다.</p>
         <ul>
@@ -394,6 +395,7 @@ export function Intro({ project }: { project: MapNode }) {
         <p>1분 소개는 3분 소개의 앞부분이 되도록 만들어, 시간이 늘어나도 말이 끊기지 않게 준비합니다.</p>
       </details>
 
+      <div style={block}>
       <p style={step}>1. 내 이야기 적기</p>
       <NoteField
         id="intro-role" kind="role" label="내가 맡은 역할" max={ROLE_MAX} rows={2}
@@ -414,6 +416,9 @@ export function Intro({ project }: { project: MapNode }) {
       </div>
       <p style={muted}>저장은 이 브라우저에만 됩니다. 서버에는 저장하지 않습니다.</p>
 
+      </div>
+
+      <div style={block}>
       <p style={step}>2. 소개 만들기</p>
       <div className="actions" style={{ marginTop: ".4rem" }}>
         <button className="primary" disabled={busy || !notes} onClick={make}>
@@ -428,7 +433,10 @@ export function Intro({ project }: { project: MapNode }) {
             : "저장한 역할과 문제·해결, 분석 결과를 종합해 만듭니다. 코드는 보내지 않고, 서버는 저장하지 않습니다. 분석에 없는 내용은 “(확인 필요)”로 남깁니다."}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
+      </div>
 
+      <div style={block}>
+      <p style={step}>3. 소개 보기</p>
       <Pick value={length} onChange={setLength} />
       {intro ? (
         <>
@@ -458,6 +466,7 @@ export function Intro({ project }: { project: MapNode }) {
           </p>
         </>
       )}
+      </div>
     </section>
   );
 }
