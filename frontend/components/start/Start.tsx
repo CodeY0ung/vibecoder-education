@@ -284,10 +284,6 @@ export function Start({
               {user?.provider === "github" && !user.repoAccess && mode === "github" && (
                 <button type="button" className="primary" onClick={connectRepo}>비공개 저장소 연결</button>
               )}
-              {/* 손님이 비공개 저장소를 넣으면 서버가 401로 로그인이 필요하다고 알린다 */}
-              {!user && mode === "github" && (
-                <a className="primary" href="#/login" onClick={() => sessionStorage.setItem(DRAFT_KEY, url.trim())}>로그인하기</a>
-              )}
               <button type="button" className="primary" onClick={() => void analyze()}>다시 시도</button>
               <button type="button" className="link" onClick={() => setFailed("")}>다른 프로젝트 넣기</button>
             </div>

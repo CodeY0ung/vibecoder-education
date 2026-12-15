@@ -84,6 +84,12 @@ def _client(request: Request, user: CurrentUser | None) -> tuple[str, ...]:
     return (address, f"user:{user.id}") if user else (address,)
 
 
+def _require_login(user: CurrentUser | None) -> None:
+    # 분석은 LLM 비용이 들어 로그인한 사람만 한다. 화면을 거치지 않고 주소를 직접 불러도 막는다
+    if user is None:
+        raise _http_error(errors.LoginRequired("분석은 로그인한 뒤에 할 수 있어요. 예시 프로젝트는 로그인 없이 볼 수 있어요."))
+
+
 def _response(service: JobService, job: Job) -> AnalysisJobResponse:
     return AnalysisJobResponse(
         id=job.id,
@@ -102,6 +108,7 @@ async def create_analysis(
     service: Service,
     user: Annotated[CurrentUser | None, Depends(get_current_user)],
 ) -> AnalysisJobResponse:
+    _require_login(user)
     _configure(service)
     try:
         job = await service.submit_repository(
@@ -133,6 +140,7 @@ async def create_analysis(
     },
 )
 async def upload_analysis(request: Request, service: Service, user: User) -> AnalysisJobResponse:
+    _require_login(user)  # 파일을 받기 전에 거절한다
     _configure(service)
     client = _client(request, user)
     try:

@@ -277,8 +277,10 @@ def test_private_job_is_shown_only_to_its_owner(site):
 
 
 def test_public_job_stays_open_to_anyone_with_the_id(site):
+    _, service = site
+    service._source = FakeSource()  # 로그인한 사람이 공개 저장소를 분석한 경우
     with TestClient(app) as anonymous, TestClient(app) as member:
-        job_id = anonymous.post("/api/analyses", json={"sourceUrl": "https://github.com/owner/repo"}).json()["id"]
         log_in(member)
+        job_id = member.post("/api/analyses", json={"sourceUrl": "https://github.com/owner/repo"}).json()["id"]
         assert member.get(f"/api/analyses/{job_id}").status_code == 200
         assert anonymous.get(f"/api/analyses/{job_id}").status_code == 200

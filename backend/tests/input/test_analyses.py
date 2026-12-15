@@ -31,6 +31,7 @@ from apps.analysis.domain.errors import (
 )
 from apps.analysis.domain.job import Repository
 from apps.analysis.domain.limits import Limits
+from core.auth import CurrentUser, get_current_user
 from main import app
 
 URL = "https://github.com/owner/repo"
@@ -333,6 +334,7 @@ def api(tmp_path):
     service, workspace = make_service(tmp_path, limits=replace(Limits(), upload_bytes=1024 * 1024))
     workspace.create("left-by-killed-server")
     app.dependency_overrides[get_job_service] = lambda: service
+    app.dependency_overrides[get_current_user] = lambda: CurrentUser(id="github:1")  # 분석은 로그인한 사람만 한다
     try:
         with TestClient(app) as client:
             yield client, workspace
@@ -347,6 +349,15 @@ def wait_for_end(client, job_id):
             return body
         time.sleep(0.01)
     raise AssertionError("작업이 끝나지 않음")
+
+
+def test_guests_cannot_start_an_analysis(api):
+    client, workspace = api
+    del app.dependency_overrides[get_current_user]
+    assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 401
+    upload = client.post("/api/analyses/upload", files={"file": ("p.zip", make_zip({"a.py": "x"}))})
+    assert upload.status_code == 401 and isinstance(upload.json()["detail"], str)
+    assert workspace.job_ids() == []  # 파일을 받기 전에 거절해 남는 폴더가 없다
 
 
 def test_restart_removes_leftover_folders(api):
@@ -397,8 +408,6 @@ def test_bad_url_and_unknown_job(api):
 
 
 def test_logged_in_users_are_limited_by_account_and_address(tmp_path):
-    from core.auth import CurrentUser, get_current_user
-
     service, _ = make_service(tmp_path, limits=replace(Limits(), analyses_per_client_hour=1, analyses_total_hour=100))
     app.dependency_overrides[get_job_service] = lambda: service
     login = lambda name: app.dependency_overrides.__setitem__(  # noqa: E731
@@ -410,7 +419,7 @@ def test_logged_in_users_are_limited_by_account_and_address(tmp_path):
             assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 202
             login("b")  # 같은 주소에서 계정만 바꿔도 한도가 늘지 않는다
             assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
-            del app.dependency_overrides[get_current_user]
+            login("a")
             assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
         service._rate.check(("other-address",), service._clock())  # 다른 주소라도 같은 계정이면 막힌다
         with pytest.raises(RateLimited):
