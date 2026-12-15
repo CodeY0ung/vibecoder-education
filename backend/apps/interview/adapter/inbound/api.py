@@ -10,6 +10,7 @@ from apps.interview.dependencies import get_evaluate_service, get_intro_service
 from apps.interview.domain import compare as compared
 from apps.interview.domain import evaluation as rules
 from apps.interview.domain import intro as made
+from apps.interview.domain import points as pointed
 from core import consent, metrics
 from core.auth import CurrentUser, get_current_user
 from core.schema import ApiModel
@@ -224,3 +225,44 @@ async def compare_alternatives(
         raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
     metrics.record("compare", ok=True, ms=int((time.monotonic() - started) * 1000), count=len(result))
     return CompareResponse(comparisons=[ComparisonSchema.model_validate(c) for c in result])
+
+
+class PointsRequest(ApiModel):
+    question: str = Field(min_length=1)
+    strong: str = Field(min_length=1)  # 현업자가 납득하는 답변
+    weak: str = ""
+    follow_up: str = ""
+    sources: list[SourceSchema] = []
+
+
+class MadePointSchema(_Out):
+    label: str
+    why: str
+    follow: str
+    keywords: list[str]
+
+
+class PointsResponse(ApiModel):
+    points: list[MadePointSchema]
+
+
+@router.post("/points", response_model=PointsResponse)
+async def make_points(
+    body: PointsRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+    _user: SignedIn,
+) -> PointsResponse:
+    """채점 기준이 없는 면접 질문에 꼭 짚을 핵심을 만든다. 화면은 질문마다 처음 한 번만 부르고 이 브라우저에 저장한다."""
+    started = time.monotonic()
+    asked = pointed.Asked(
+        body.question, body.strong, body.weak, body.follow_up,
+        tuple(pointed.Source(s.path, s.start_line, s.source) for s in body.sources),
+    )
+    try:
+        result = await service.points(asked, client=request.client.host if request.client else "unknown")
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error))
+    except rules.EvaluationError as error:
+        metrics.record("points", ok=False, reason=type(error).__name__)
+        raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record("points", ok=True, ms=int((time.monotonic() - started) * 1000), count=len(result))
+    return PointsResponse(points=[MadePointSchema.model_validate(p) for p in result])

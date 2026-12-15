@@ -2,7 +2,7 @@
 
 import { track } from "@/lib/track";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { items as exampleItems, realItems } from "@/lib/mock/interview";
+import type { Point } from "@/lib/mock/interview";
 import { matched, pick } from "./levels";
 import { canListen, LINGER_MS, nextStep, watchQuiet } from "./voice";
 import { api } from "@/lib/api";
@@ -16,6 +16,7 @@ import { Report } from "./Report";
 import { CSS } from "./look";
 import { useSignedIn } from "./signedIn";
 import { keepNote, recordInterview, showNotes, takePractice } from "./notebook";
+import { allItems, makePoints, recentAsked, rememberAsked } from "./rubric";
 
 // 면접관 모드는 화상 면접(음성으로 진행)과 채팅 면접 두 가지다. 고른 방식과 자막 설정은 이 브라우저에 기억한다
 const MODE_KEY = "vibeon-interview-mode";
@@ -40,7 +41,8 @@ export function Interview({
   /** 질문과 답변을 보관해도 된다고 사용자가 골랐는지 (선택 동의) */
   store: boolean;
 }) {
-  const items = useMemo(() => (real ? realItems(real) : exampleItems), [real]);
+  // [면접 질문] 탭의 질문 전체. 채점 기준이 없는 질문은 시작할 때 만든다
+  const items = useMemo(() => allItems(real), [real]);
   // 예시 프로젝트는 서버를 부르지 않아 손님도 쓸 수 있다. 내 프로젝트는 로그인해야 AI 판정을 쓸 수 있다
   const signed = useSignedIn();
   const [phase, setPhase] = useState<Phase>("intro");
@@ -48,11 +50,22 @@ export function Interview({
   // 난이도가 섞이게 고르고 쉬운 질문부터 묻는다
   // 오답노트에서 고른 질문만 연습할 때의 질문 id. null이면 전체에서 고른다
   const [only, setOnly] = useState<string[] | null>(null);
-  const asked = useMemo(() => {
-    if (!only) return pick(items, count);
-    const chosen = items.filter((x) => only.includes(x.q.id));
-    return pick(chosen, chosen.length);
-  }, [items, count, only]);
+  // 면접을 새로 시작할 때마다 바꿔 질문을 다시 고른다
+  const [round, setRound] = useState(0);
+  const chosen = useMemo(() => {
+    if (!only) return pick(items, count, recentAsked());
+    const listed = items.filter((x) => only.includes(x.q.id));
+    return pick(listed, listed.length);
+    // round는 다시 고르라는 신호다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, count, only, round]);
+  // 시작할 때 만든 채점 기준
+  const [filled, setFilled] = useState<Record<string, Point[]>>({});
+  const [preparing, setPreparing] = useState(false);
+  const asked = useMemo(
+    () => chosen.map((x) => (x.points.length || !filled[x.q.id] ? x : { ...x, points: filled[x.q.id] })),
+    [chosen, filled],
+  );
   // 결과 화면에서 오답노트에 담긴 질문
   const [noted, setNoted] = useState<string[]>([]);
   const [index, setIndex] = useState(0);
@@ -299,7 +312,16 @@ export function Interview({
     setPhase("answer");
   }
 
-  function begin() {
+  async function begin() {
+    if (preparing) return;
+    const need = asked.filter((x) => !x.points.length);
+    if (need.length) {
+      setPreparing(true);
+      const made = await Promise.all(need.map((x) => makePoints(x)));
+      setFilled((all) => ({ ...all, ...Object.fromEntries(need.map((x, i) => [x.q.id, made[i].points])) }));
+      setPreparing(false);
+    }
+    rememberAsked(asked.map((x) => x.q.id));
     setResults([]);
     setLog([]);
     setPaused(false);
@@ -411,12 +433,13 @@ export function Interview({
     setReplay((n) => n + 1);
   }
 
-  const counts = [...new Set([Math.min(3, items.length), items.length])];
+  const counts = [...new Set([Math.min(3, items.length), Math.min(6, items.length)])];
   function everything() {
     setIndex(0);
     setResults([]);
     setOnly(null);
     setCount(Math.min(3, items.length));
+    setRound((n) => n + 1);
   }
   function keep(i: number, on: boolean) {
     keepNote(asked[i], results[i], on);
@@ -425,7 +448,7 @@ export function Interview({
   }
   let body: React.ReactNode;
   if (phase === "intro")
-    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin}
+    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin} preparing={preparing}
       only={only ? asked.length : 0} everything={everything} />;
   else if (phase === "report")
     body = (

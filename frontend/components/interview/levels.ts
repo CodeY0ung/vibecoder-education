@@ -4,9 +4,17 @@ import type { Item } from "@/lib/mock/interview";
 export const LEVEL_NAMES = { 1: "기본", 2: "심화", 3: "압박" } as const;
 const levelOf = (x: Item) => x.q.level ?? 2;
 
-/** 질문 count개를 난이도가 섞이게 고르고, 쉬운 질문부터 묻는다. 난이도가 없으면 앞에서부터 고른다 */
-export function pick(items: Item[], count: number): Item[] {
-  const groups = ([1, 2, 3] as const).map((level) => items.filter((x) => levelOf(x) === level));
+/** 같은 난이도 안의 순서: 섞은 뒤, 한 번도 안 나온 질문을 앞에, 최근에 나온 질문일수록 뒤에 둔다 */
+function order(group: Item[], recent: string[], random: () => number): Item[] {
+  const shuffled = group.map((x) => [x, random()] as const).sort((a, b) => a[1] - b[1]).map(([x]) => x);
+  const rank = (x: Item) => recent.indexOf(x.q.id); // -1은 안 나온 질문, 클수록 최근
+  return shuffled.map((x, i) => [x, i] as const).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(([x]) => x);
+}
+
+/** 질문 count개를 난이도가 섞이게 고르고, 쉬운 질문부터 묻는다.
+ *  같은 난이도 안에서는 섞고, 최근에 나온 질문(recent, 오래된 것이 앞)은 뒤로 미룬다 */
+export function pick(items: Item[], count: number, recent: string[] = [], random: () => number = Math.random): Item[] {
+  const groups = ([1, 2, 3] as const).map((level) => order(items.filter((x) => levelOf(x) === level), recent, random));
   const chosen: Item[] = [];
   for (let round = 0; chosen.length < count && round < items.length; round++)
     for (const group of groups) if (group[round] && chosen.length < count) chosen.push(group[round]);

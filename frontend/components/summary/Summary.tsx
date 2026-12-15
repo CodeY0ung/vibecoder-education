@@ -3,6 +3,7 @@ import { allNodes, project } from "@/lib/mock/data";
 import { Decisions } from "./Decisions";
 import { Intro } from "./Intro";
 import { Questions } from "./Questions";
+import type { InterviewItem } from "@/lib/types";
 
 // 면접 준비는 지도 위쪽 버튼(구조 · ERD · 흐름)과 같은 모양의 버튼으로 한 부분씩 보여 준다
 const PARTS = [
@@ -14,7 +15,9 @@ type Part = (typeof PARTS)[number]["key"];
 // 지도나 면접관 모드에 다녀와도 마지막으로 본 부분을 연다. 새로고침하면 소개부터
 let lastPart: Part = "intro";
 
-export function Summary({ known, go, canInterview = false }: { known: Set<string>; go: (path: string[]) => void; canInterview?: boolean }) {
+export function Summary({
+  known, go, canInterview = false, interview = null,
+}: { known: Set<string>; go: (path: string[]) => void; canInterview?: boolean; interview?: InterviewItem[] | null }) {
   const nodes = allNodes();
   const decisions = nodes.filter(({ node }) => node.why);
   const [part, setPart] = useState<Part>(lastPart);
@@ -61,7 +64,7 @@ export function Summary({ known, go, canInterview = false }: { known: Set<string
 
       {part === "why" && <Decisions decisions={decisions} go={go} ask={ask} />}
 
-      {part === "questions" && <Questions nodes={nodes} known={known} go={go} focus={focus} />}
+      {part === "questions" && <Questions nodes={nodes} known={known} go={go} focus={focus} real={interview} />}
 
       <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", borderTop: "1px solid var(--line)", paddingTop: "1rem" }}>
         {prev ? <button type="button" onClick={() => open(prev.key)}>← 이전: {prev.name}</button> : <span />}
