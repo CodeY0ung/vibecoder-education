@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field
 from apps.interview.app.evaluate_service import EvaluateService
 from apps.interview.app.intro_service import IntroService
 from apps.interview.dependencies import get_evaluate_service, get_intro_service
+from apps.interview.domain import compare as compared
 from apps.interview.domain import evaluation as rules
 from apps.interview.domain import intro as made
 from core import consent, metrics
@@ -170,3 +171,43 @@ async def polish_story(
         raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
     metrics.record("polish", ok=True, field=body.field, ms=int((time.monotonic() - started) * 1000), missing=len(result.missing))
     return PolishResponse.model_validate(result)
+
+
+class CompareRequest(ApiModel):
+    name: str
+    summary: str
+    choice: str
+    reason: str = ""  # 고른 이유(분석 결과의 pitch)
+    alternatives: list[str] = Field(min_length=1)
+    limit: str
+
+
+class ComparisonSchema(_Out):
+    alternative: str
+    why_mine: str
+    when_better: str
+
+
+class CompareResponse(ApiModel):
+    comparisons: list[ComparisonSchema]
+
+
+@router.post("/compare", response_model=CompareResponse)
+async def compare_alternatives(
+    body: CompareRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+) -> CompareResponse:
+    """[선택 이유] 카드의 다른 방법마다 고른 방법과 비교한다. 코드는 받지 않고 받은 글은 저장하지 않는다."""
+    started = time.monotonic()
+    card = compared.Card(
+        body.name, body.summary, body.choice, body.reason,
+        tuple(a.strip() for a in body.alternatives if a.strip()), body.limit,
+    )
+    try:
+        result = await service.compare(card, client=request.client.host if request.client else "unknown")
+    except ValueError as error:  # 다른 방법이 비어 있음
+        raise HTTPException(status_code=422, detail=str(error))
+    except rules.EvaluationError as error:
+        metrics.record("compare", ok=False, reason=type(error).__name__)
+        raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record("compare", ok=True, ms=int((time.monotonic() - started) * 1000), count=len(result))
+    return CompareResponse(comparisons=[ComparisonSchema.model_validate(c) for c in result])
