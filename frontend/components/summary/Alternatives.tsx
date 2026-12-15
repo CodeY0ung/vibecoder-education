@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { isExample } from "@/lib/mock/data";
 import type { CompareRequest, CompareResponse, Comparison, MapNode } from "@/lib/types";
+import { useSignedIn } from "../interview/signedIn";
 
 const TIP_WIDTH = 360;
 const WAIT_MS = 45_000;
@@ -77,6 +78,8 @@ export function Alternatives({ node }: { node: MapNode }) {
   const alternatives = splitAlternatives(why.alternative);
   const [state, setState] = useState<State>({ status: "idle" });
   const [tip, setTip] = useState<Tip | null>(null);
+  // 비교는 LLM 비용이 들어 로그인한 사람만 만든다. 미리 적은 예시와 저장한 비교는 손님도 본다
+  const signed = useSignedIn();
 
   useEffect(() => {
     if (!tip) return;
@@ -90,6 +93,10 @@ export function Alternatives({ node }: { node: MapNode }) {
     const ready = saved(node, alternatives);
     if (ready) {
       setState({ status: "ready", items: ready });
+      return;
+    }
+    if (signed === false) {
+      setState({ status: "error", message: "로그인하면 비교를 볼 수 있어요." });
       return;
     }
     const stop = new AbortController();

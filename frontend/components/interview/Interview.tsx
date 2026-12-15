@@ -1,42 +1,27 @@
 "use client";
 
 import { track } from "@/lib/track";
-import { Thumbs } from "../feedback/Thumbs";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { items as exampleItems, realItems } from "@/lib/mock/interview";
-import { LEVEL_NAMES, matched, pick } from "./levels";
+import { matched, pick } from "./levels";
 import { canListen, LINGER_MS, nextStep, watchQuiet } from "./voice";
 import { api } from "@/lib/api";
-import type { EvaluateRequest, EvaluateResponse, Evidence, InterviewItem, Source, Verdict } from "@/lib/types";
+import type { EvaluateRequest, EvaluateResponse, InterviewItem, Source } from "@/lib/types";
 import { createRecognition, narrate } from "@/lib/speech";
+import type { Result } from "./Judged";
+import { ModePicker, type Mode } from "./ModePicker";
+import { VideoRoom } from "./VideoRoom";
+import { ChatRoom, levelText, type Entry } from "./ChatRoom";
+import { Report } from "./Report";
+import { CSS } from "./look";
+import { useSignedIn } from "./signedIn";
 
-// reasons: 서버가 판정한 이유. next: 서버가 고른 꼬리 질문
-// fallback: 서버가 답하지 못해 낱말로 판정함. followed: 꼬리 질문에 답함
-// 판정 근거: verdicts·quotes·evidence는 서버 판정, words는 단어 판정에서 찾은 단어
-type Result = {
-  said: string; first: boolean[]; hit: boolean[]; reasons?: string[]; next?: string | null; fallback?: boolean; followed?: boolean;
-  verdicts?: Verdict[]; quotes?: (string | null)[]; evidence?: Evidence[][]; words?: (string | null)[];
-};
-
-/** 핵심 하나의 판정 이름 */
-function status(r: Result, i: number): string {
-  if (r.hit[i]) return "짚음";
-  return r.verdicts?.[i] === "mentioned" ? "언급만 함" : "빠짐";
-}
-
-// 판정 근거 문장의 모양. globals.css는 공통 파일이라 여기에 둔다
-const basis = { color: "var(--muted)", fontSize: ".88rem" } as const;
-const badge = { marginLeft: ".6rem", fontSize: ".8rem", border: "1px solid currentColor", borderRadius: "99px", padding: ".1rem .55rem" } as const;
-
-// 언급만 한 핵심은 빠진 핵심과 다른 색으로 둔다
-const mentioned = { borderLeftColor: "var(--mark)" } as const;
-
-const lines = (e: Evidence) => e.path + " " + (e.startLine === e.endLine ? e.startLine + "줄" : e.startLine + "~" + e.endLine + "줄");
+// 면접관 모드는 화상 면접(음성으로 진행)과 채팅 면접 두 가지다. 고른 방식과 자막 설정은 이 브라우저에 기억한다
+const MODE_KEY = "vibeon-interview-mode";
+const CAPTIONS_KEY = "vibeon-interview-captions";
 
 const WAIT_MS = 15000;
 type Phase = "intro" | "answer" | "feedback" | "report";
-
-const clock = (s: number) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 
 export function Interview({
   active,
@@ -55,6 +40,8 @@ export function Interview({
   store: boolean;
 }) {
   const items = useMemo(() => (real ? realItems(real) : exampleItems), [real]);
+  // 예시 프로젝트는 서버를 부르지 않아 손님도 쓸 수 있다. 내 프로젝트는 로그인해야 AI 판정을 쓸 수 있다
+  const signed = useSignedIn();
   const [phase, setPhase] = useState<Phase>("intro");
   const [count, setCount] = useState(Math.min(3, items.length));
   // 난이도가 섞이게 고르고 쉬운 질문부터 묻는다
@@ -72,15 +59,35 @@ export function Interview({
   const recognition = useRef<ReturnType<typeof createRecognition>>(null);
   const wanted = useRef(false);
   const hush = useRef<() => void>(() => {});
-  // 음성 진행: AI 면접관이 질문을 읽고, 듣고, 판정하고, 다음으로 넘어간다
-  const [voice, setVoice] = useState(false);
+  // 화상 면접: AI 면접관이 질문을 읽고, 듣고, 판정하고, 다음으로 넘어간다
+  const [mode, setMode] = useState<Mode>("chat");
+  const [captions, setCaptions] = useState(true);
+  const [speaking, setSpeaking] = useState(false);
+  const [log, setLog] = useState<Entry[]>([]);
   const [paused, setPaused] = useState(false);
   const [listenable, setListenable] = useState(false);
+  const voice = mode === "video";
   const auto = useRef(false);
   auto.current = voice && !paused;
   const quiet = useRef<ReturnType<typeof watchQuiet> | null>(null);
   const linger = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => setListenable(canListen()), []);
+  useEffect(() => {
+    const can = canListen();
+    setListenable(can);
+    const saved = localStorage.getItem(MODE_KEY);
+    setMode(can && saved !== "chat" ? "video" : "chat");
+    setCaptions(localStorage.getItem(CAPTIONS_KEY) !== "off");
+  }, []);
+
+  function choose(m: Mode) {
+    setMode(m);
+    localStorage.setItem(MODE_KEY, m);
+  }
+
+  function showCaptions(on: boolean) {
+    setCaptions(on);
+    localStorage.setItem(CAPTIONS_KEY, on ? "on" : "off");
+  }
 
   const item = asked[index];
   const result = results[index];
@@ -91,24 +98,28 @@ export function Interview({
     phase === "answer"
       ? (follow ?? item.q.q)
       : phase === "feedback" && result
-        ? missing.length === 0
-          ? "좋습니다. 핵심을 모두 짚었어요."
-          : follow
-            ? // 꼬리 질문까지 답했으면 더 묻지 않고 넘어간다
-              "핵심 " + missing.length + "가지가 아직 빠졌습니다. " + (index + 1 < count ? "다음 질문으로 넘어갈게요." : "면접을 마칠게요.")
-            : "핵심 " + missing.length + "가지가 빠졌습니다. " + missing[0].label + " 부분을 더 듣고 싶어요."
+        ? sayAfter(missing.map((p) => p.label), !!follow, index + 1 >= count)
         : "";
 
+  // 채팅 면접은 소리 내어 읽지 않는다
   useEffect(() => {
-    if (!active || !line) return;
-    hush.current = narrate(line, muted, spoken);
+    if (!active || !line || !voice || phase === "intro" || phase === "report") return;
+    setSpeaking(true);
+    const cancel = narrate(line, muted, () => {
+      setSpeaking(false);
+      spoken();
+    });
+    hush.current = () => {
+      cancel();
+      setSpeaking(false);
+    };
     return () => {
       hush.current();
       clearTimeout(linger.current);
     };
     // spoken은 이 화면의 상태를 그대로 쓰므로 line이 바뀔 때만 다시 건다
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, line, muted, replay]);
+  }, [active, line, muted, replay, voice]);
 
   /** 면접관이 말을 마쳤을 때. 음성 진행이면 답변을 듣거나 다음으로 넘어간다 */
   function spoken() {
@@ -251,6 +262,8 @@ export function Interview({
 
   function ask(i: number) {
     stopMic();
+    const q = asked[i].q;
+    setLog((l) => [...l, { kind: "sys", text: "질문 " + (i + 1) + levelText(q.level) }, { kind: "q", text: q.q, level: q.level, follow: false }]);
     setIndex(i);
     setDraft("");
     setFollow(null);
@@ -261,6 +274,7 @@ export function Interview({
 
   function begin() {
     setResults([]);
+    setLog([]);
     setPaused(false);
     ask(0);
   }
@@ -293,6 +307,8 @@ export function Interview({
   async function submit(text: string) {
     stopMic();
     const said = [follow ? result?.said : "", text.trim()].filter(Boolean).join(" ");
+    setLog((l) => [...l, { kind: "me", text: text.trim() }]);
+    setDraft("");
     // 예시 프로젝트와 빈 답변은 서버에 묻지 않고 단어로 판정한다
     let reply: EvaluateResponse | null = null;
     if (real && said) {
@@ -302,12 +318,10 @@ export function Interview({
     }
     const words = reply ? undefined : matched(item, said);
     const hit = reply ? reply.results.map((r) => r.hit) : words!.map((w) => w !== null);
-    setResults((all) => {
-      const next = [...all];
-      next[index] = {
+    const judged: Result = {
         said,
         hit,
-        first: follow ? all[index].first : hit,
+        first: follow ? (result?.first ?? hit) : hit,
         reasons: reply?.results.map((r) => r.reason),
         verdicts: reply?.results.map((r) => r.verdict),
         quotes: reply?.results.map((r) => r.quote),
@@ -317,204 +331,86 @@ export function Interview({
         fallback: !!real && !!said && !reply,
         followed: !!follow,
       };
+    setResults((all) => {
+      const next = [...all];
+      next[index] = judged;
       return next;
     });
+    const lacks = item.points.filter((_, i) => !hit[i]);
+    setLog((l) => [...l, { kind: "fb", item, result: judged, say: sayAfter(lacks.map((p) => p.label), !!follow, index + 1 >= count) }]);
     setPhase("feedback");
   }
 
   function followUp() {
-    setFollow(result?.next || missing[0].follow);
+    const q = result?.next || missing[0].follow;
+    setLog((l) => [...l, { kind: "q", text: q, follow: true }]);
+    setFollow(q);
     setDraft("");
     setSeconds(0);
     setPhase("answer");
   }
 
-  const sound = (
-    <button className="link" aria-pressed={muted} onClick={() => setMuted(!muted)}>
-      {muted ? "소리 켜기" : "소리 끄기"}
-    </button>
-  );
+  function next() {
+    leave();
+    if (index + 1 < count) ask(index + 1);
+    else report();
+  }
 
+  function end() {
+    pause();
+    setPhase("intro");
+  }
+
+  /** 마이크 버튼. 화상 면접에서 끄면 저절로 진행도 멈추고, 다시 켜면 이어서 듣는다 */
+  function mic() {
+    if (listening) {
+      if (voice) pause();
+      else stopMic();
+      return;
+    }
+    if (voice) {
+      setPaused(false);
+      auto.current = true;
+      listen(draft);
+    } else startMic(draft);
+  }
+
+  function again() {
+    stopMic();
+    quiet.current?.cancel();
+    hush.current();
+    setPaused(false);
+    auto.current = voice;
+    setReplay((n) => n + 1);
+  }
+
+  const counts = [...new Set([Math.min(3, items.length), items.length])];
+  let body: React.ReactNode;
   if (phase === "intro")
-    return (
-      <article className="interview">
-        <h1>면접관 모드</h1>
-        <p>면접관이 이 프로젝트에 대해 묻습니다. 말이나 글로 답하면 빠진 핵심을 짚고 꼬리 질문을 던집니다.</p>
-        <fieldset>
-          <legend>질문 수</legend>
-          {[...new Set([Math.min(3, items.length), items.length])].map((n) => (
-            <label key={n}>
-              <input type="radio" name="count" checked={count === n} onChange={() => setCount(n)} />
-              {n}개
-            </label>
-          ))}
-        </fieldset>
-        <label>
-          <input type="checkbox" checked={voice} disabled={!listenable} onChange={(e) => setVoice(e.target.checked)} />{" "}
-          AI 면접관이 음성으로 진행
-        </label>
-        <p className="disclaimer">
-          {listenable
-            ? "면접관이 질문을 읽으면 마이크가 저절로 켜지고, 말이 3초 멈추면 답변을 마친 것으로 봅니다. 빠진 핵심이 있으면 꼬리 질문을 한 번 더 합니다."
-            : "이 브라우저는 음성 인식을 지원하지 않아 음성 진행을 쓸 수 없습니다. Chrome이나 Edge에서 쓸 수 있습니다."}
-        </p>
-        <div className="actions">
-          <button className="primary" onClick={begin}>면접 시작</button>
-          {sound}
-        </div>
-        <p className="disclaimer">
-          {real
-            ? "AI가 답변을 읽고 핵심을 짚었는지 판정합니다. 답변은 서버에 저장되지 않습니다. AI가 답하지 못하면 핵심 단어가 들어 있는지로 판정합니다."
-            : "시연판은 AI가 답변을 이해하는 것이 아니라, 핵심 단어가 들어 있는지로 판정합니다."}{" "}
-          음성 인식은 브라우저 제공사의 서버를 거칠 수 있습니다.
-        </p>
-      </article>
-    );
-
-  if (phase === "report") {
-    const total = asked.reduce((n, x) => n + x.points.length, 0);
-    const got = results.reduce((n, r) => n + r.hit.filter(Boolean).length, 0);
-    return (
-      <article className="interview">
-        <h1>면접 결과</h1>
-        <p className="total">
-          핵심 {total}개 중 <b>{got}개</b>를 짚었습니다.
-        </p>
-        <ol className="report">
-          {asked.map((x, i) => {
-            const r = results[i];
-            const before = r.first.filter(Boolean).length;
-            const after = r.hit.filter(Boolean).length;
-            const lacks = x.points.filter((_, j) => !r.hit[j]);
-            return (
-              <li key={x.q.id} data-full={lacks.length === 0}>
-                <h3>{x.q.q}</h3>
-                <p>
-                  {x.points.length}개 중 {after}개
-                  {after > before && " (꼬리 질문 전에는 " + before + "개)"}
-                </p>
-                {x.q.level && <p>난이도 {LEVEL_NAMES[x.q.level]}</p>}
-                {lacks.length > 0 && (
-                  <p className="lacks">
-                    빠진 핵심: {lacks.map((p) => p.label + (r.verdicts?.[x.points.indexOf(p)] === "mentioned" ? " (언급만 함)" : "")).join(", ")}
-                  </p>
-                )}
-                <button className="link" onClick={() => go(x.path)}>{x.where} 화면에서 다시 보기</button>
-              </li>
-            );
-          })}
-        </ol>
-        <button className="primary" onClick={() => setPhase("intro")}>다시 면접 보기</button>
-      </article>
-    );
+    body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin} />;
+  else if (phase === "report") body = <Report asked={asked} results={results} go={go} again={() => setPhase("intro")} />;
+  else {
+    const room = {
+      active, phase, index, count, item, follow, line, seconds, speaking, listening, judging, paused, draft, setDraft, message, result,
+      missing: missing.length, real: !!real, go, muted, setMuted,
+      onMic: mic, onReplay: again, submit, followUp, next, end, isLast: index + 1 >= count,
+      sample: real ? null : (text: string) => { if (voice) pause(); else stopMic(); setDraft(text); },
+    };
+    body = voice ? <VideoRoom {...room} captions={captions} setCaptions={showCaptions} /> : <ChatRoom {...room} log={log} listenable={listenable} />;
   }
 
   return (
-    <article className="interview">
-      <div className="status">
-        <span>
-          질문 {index + 1} / {count}
-        </span>
-        {phase === "answer" && <span>답변 시간 {clock(seconds)}</span>}
-        {sound}
-        {voice && (paused
-          ? <button className="link" onClick={resume}>음성 진행 이어 가기</button>
-          : <button className="link" onClick={pause}>잠깐 멈추기</button>)}
-        <button className="link" onClick={() => { pause(); setPhase("intro"); }}>면접 그만두기</button>
-      </div>
-
-      <section className="interviewer">
-        <b>{follow && phase === "answer" ? "꼬리 질문" : "면접관"}</b>
-        {item.q.level && <span style={badge}>난이도 {LEVEL_NAMES[item.q.level]}</span>}
-        <h1 aria-live="polite">{phase === "answer" ? line : item.q.q}</h1>
-        {phase === "feedback" && <p>{line}</p>}
-        <button className="replay" onClick={() => { stopMic(); setReplay((n) => n + 1); }}>다시 듣기</button>
-      </section>
-
-      {phase === "answer" ? (
-        <section className="reply">
-          <button
-            className="mic"
-            data-on={listening}
-            onClick={() => (listening ? stopMic() : startMic(draft))}
-          >
-            {listening ? "듣는 중, 누르면 마이크 끄기" : "마이크 켜고 답하기"}
-          </button>
-          {message && <p className="a-message" role="status">{message}</p>}
-          <label htmlFor="answer">내 답변</label>
-          <textarea
-            id="answer"
-            rows={5}
-            value={draft}
-            readOnly={listening || judging}
-            onChange={(e) => setDraft(e.target.value)}
-            placeholder="말한 내용이 여기에 적힙니다. 직접 써도 됩니다."
-          />
-          <div className="actions">
-            <button className="primary" disabled={!draft.trim() || judging} onClick={() => submit(draft)}>
-              {judging ? "답변을 확인하는 중" : "답변 마치기"}
-            </button>
-            <button className="link" disabled={judging} onClick={() => submit("")}>모르겠어요</button>
-          </div>
-          {judging && <p className="a-message" role="status">AI가 답변을 읽고 있어요. 15초 안에 끝납니다.</p>}
-          {!real && (
-            <div className="samples">
-              <span>시연용 예시 답변 넣기</span>
-              <button onClick={() => { stopMic(); setDraft(item.q.weak); }}>아쉬운 답변</button>
-              <button onClick={() => { stopMic(); setDraft(item.q.strong); }}>좋은 답변</button>
-            </div>
-          )}
-        </section>
-      ) : (
-        result && (
-          <section className="feedback">
-            <h2>
-              핵심 {item.points.length}개 중 {item.points.length - missing.length}개를 짚었어요
-            </h2>
-            {result.fallback && <p style={basis}>AI가 시간 안에 답하지 못해 핵심 단어가 있는지로 판정했어요.</p>}
-            <ul>
-              {item.points.map((p, i) => (
-                <li key={p.label} data-hit={result.hit[i]} data-verdict={result.verdicts?.[i]} style={result.verdicts?.[i] === "mentioned" ? mentioned : undefined}>
-                  <b>
-                    {status(result, i)}: {p.label}
-                  </b>
-                  <p>{p.why}</p>
-                  {result.reasons?.[i] && <p>{result.reasons[i]}</p>}
-                  {result.quotes?.[i] && <p style={basis}>근거가 된 내 답변: “{result.quotes[i]}”</p>}
-                  {result.evidence?.[i]?.length ? (
-                    <p style={basis}>
-                      코드에서 확인할 곳: {result.evidence[i].map(lines).join(", ")}{" "}
-                      <button className="link" style={{ padding: 0, fontSize: "inherit" }} onClick={() => go(item.path)}>코드 보기</button>
-                    </p>
-                  ) : null}
-                  {result.words && (
-                    <p style={basis}>
-                      {result.words[i] ? "답변에 '" + result.words[i] + "'이(가) 있어 짚은 것으로 봤어요." : "이 핵심의 단어가 답변에 없었어요."}
-                    </p>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <p className="said">
-              <b>내 답변</b> {result.said || "답하지 않았습니다."}
-            </p>
-            <details key={item.q.id}>
-              <summary>납득되는 답변 보기</summary>
-              <p>{item.q.strong}</p>
-            </details>
-            {real && <Thumbs key={"thumbs-" + item.q.id + (follow ? "-follow" : "")} target="evaluate" />}
-            <div className="actions">
-              {missing.length > 0 && !follow && <button className="primary" onClick={followUp}>꼬리 질문에 답하기</button>}
-              <button
-                className={missing.length > 0 && !follow ? "link" : "primary"}
-                onClick={() => { leave(); if (index + 1 < count) ask(index + 1); else report(); }}
-              >
-                {index + 1 < count ? "다음 질문" : "결과 보기"}
-              </button>
-            </div>
-          </section>
-        )
-      )}
+    <article className="interview" style={{ maxWidth: "none", padding: 0, display: "block" }}>
+      <style>{CSS}</style>
+      {body}
     </article>
   );
+}
+
+/** 판정 뒤 면접관이 하는 말 */
+function sayAfter(missing: string[], followed: boolean, last: boolean): string {
+  if (missing.length === 0) return "좋습니다. 핵심을 모두 짚었어요.";
+  // 꼬리 질문까지 답했으면 더 묻지 않고 넘어간다
+  if (followed) return "핵심 " + missing.length + "가지가 아직 빠졌습니다. " + (last ? "면접을 마칠게요." : "다음 질문으로 넘어갈게요.");
+  return "핵심 " + missing.length + "가지가 빠졌습니다. " + missing[0] + " 부분을 더 듣고 싶어요.";
 }

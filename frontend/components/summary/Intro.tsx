@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { isExample } from "@/lib/mock/data";
 import type { IntroLine, IntroRequest, IntroResponse, MapNode, PolishRequest, PolishResponse } from "@/lib/types";
+import { LOGIN_NOTE, useSignedIn } from "../interview/signedIn";
 
 const WAIT_MS = 45000;
 const ROLE_MAX = 300;
@@ -239,10 +240,12 @@ const small = { border: "2px solid var(--ink)", borderRadius: 8, padding: ".3rem
 
 /** 역할이나 문제·해결을 적는 칸. AI로 다듬은 글은 같은 칸에 들어가 바로 고칠 수 있고, 되돌릴 수 있다 */
 function NoteField({
-  id, kind, label, help, max, rows, value, example, onChange,
+  id, kind, label, help, max, rows, value, example, onChange, locked,
 }: {
   id: string; kind: "role" | "story"; label: string; help: string; max: number; rows: number;
   value: string; example: string; onChange: (v: string) => void;
+  /** 손님이면 AI로 다듬기를 막는다 */
+  locked: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -292,7 +295,13 @@ function NoteField({
             되돌리기
           </button>
         )}
-        <button type="button" style={{ ...small, opacity: busy || !value.trim() ? 0.45 : 1 }} disabled={busy || !value.trim()} onClick={run}>
+        <button
+          type="button"
+          style={{ ...small, opacity: busy || !value.trim() || locked ? 0.45 : 1 }}
+          disabled={busy || !value.trim() || locked}
+          title={locked ? "로그인하면 쓸 수 있어요" : undefined}
+          onClick={run}
+        >
           {busy ? "다듬는 중" : polish ? "다시 다듬기" : "AI로 다듬기"}
         </button>
       </div>
@@ -333,6 +342,8 @@ export function Intro({ project }: { project: MapNode }) {
   }, [key]);
 
   const changed = notes !== null && (notes.role !== role || notes.story !== story);
+  // 소개 만들기와 다듬기는 LLM 비용이 들어 로그인한 사람만 쓴다. 저장과 예시 소개는 손님도 쓴다
+  const locked = useSignedIn() === false;
   const sample = isExample();
   const pick = (mine: string | undefined, example: string, source: string): Note | undefined =>
     mine?.trim() ? { text: mine.trim(), source } : sample ? { text: example, source: EXAMPLE_SOURCE } : undefined;
@@ -400,13 +411,13 @@ export function Intro({ project }: { project: MapNode }) {
         id="intro-role" kind="role" label="내가 맡은 역할" max={ROLE_MAX} rows={2}
         help="코드만으로는 알 수 없어서 직접 적어 주세요. 팀이었는지, 무엇을 맡았는지, 직접 한 일이 드러나면 좋습니다."
         value={role} example={sample ? EXAMPLE_NOTES.role : "혼자 만들었고 화면과 서버를 모두 맡았습니다."}
-        onChange={(v) => { setRole(v); keep({ role: v }); }}
+        onChange={(v) => { setRole(v); keep({ role: v }); }} locked={locked}
       />
       <NoteField
         id="intro-story" kind="story" label="어려웠던 문제와 해결 과정" max={STORY_MAX} rows={4}
         help="3분 소개의 핵심입니다. 무엇이 문제였고, 무엇을 했고, 결과가 어땠는지 적어 주세요. 비워 두면 “(확인 필요)”로 남깁니다."
         value={story} example={sample ? EXAMPLE_NOTES.story : "정원이 한 자리 남았을 때 두 명이 동시에 참여하면 둘 다 들어가는 문제가 있었습니다. 정원 확인과 저장을 한 트랜잭션으로 묶어 한 명만 성공하게 했습니다."}
-        onChange={(v) => { setStory(v); keep({ story: v }); }}
+        onChange={(v) => { setStory(v); keep({ story: v }); }} locked={locked}
       />
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: ".6rem", marginTop: ".8rem" }}>
         {notes && !changed && <span style={{ color: "var(--good)", fontSize: ".85rem", fontWeight: 700 }}>✓ 저장됨{savedAt ? ` (${savedAt})` : ""}</span>}
@@ -420,10 +431,16 @@ export function Intro({ project }: { project: MapNode }) {
       <div style={block}>
       <p style={step}>2. 소개 만들기</p>
       <div className="actions" style={{ marginTop: ".4rem" }}>
-        <button className="primary" disabled={busy || !notes} onClick={make}>
+        <button className="primary" disabled={busy || !notes || locked} onClick={make}>
           {busy ? "소개를 만드는 중" : intro ? "저장한 내용으로 다시 만들기" : "저장한 내용으로 1분·3분 소개 만들기"}
         </button>
       </div>
+      {locked ? (
+        <p style={{ ...muted, background: "var(--mark-soft)", borderRadius: 8, padding: ".6rem .8rem" }}>
+          <b style={{ color: "var(--ink)" }}>로그인하면 AI로 소개를 만들고 글을 다듬을 수 있어요.</b> {LOGIN_NOTE} 저장과 3번의 예시 소개는 로그인 없이 쓸 수 있어요.{" "}
+          <a href="#/login">로그인하기</a>
+        </p>
+      ) : (
       <p style={muted}>
         {!notes
           ? "먼저 1번을 저장해 주세요. 비워 두고 저장해도 됩니다(그 자리는 “확인 필요”)."
@@ -431,6 +448,7 @@ export function Intro({ project }: { project: MapNode }) {
             ? "지금 고친 내용은 아직 반영되지 않습니다. 저장하면 반영됩니다."
             : "저장한 역할과 문제·해결, 분석 결과를 종합해 만듭니다. 코드는 보내지 않고, 서버는 저장하지 않습니다. 분석에 없는 내용은 “(확인 필요)”로 남깁니다."}
       </p>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
       </div>
 
