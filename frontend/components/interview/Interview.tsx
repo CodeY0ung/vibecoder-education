@@ -27,6 +27,9 @@ function status(r: Result, i: number): string {
 const basis = { color: "var(--muted)", fontSize: ".88rem" } as const;
 const badge = { marginLeft: ".6rem", fontSize: ".8rem", border: "1px solid currentColor", borderRadius: "99px", padding: ".1rem .55rem" } as const;
 
+// 언급만 한 핵심은 빠진 핵심과 다른 색으로 둔다
+const mentioned = { borderLeftColor: "var(--mark)" } as const;
+
 const lines = (e: Evidence) => e.path + " " + (e.startLine === e.endLine ? e.startLine + "줄" : e.startLine + "~" + e.endLine + "줄");
 
 const WAIT_MS = 15000;
@@ -392,7 +395,7 @@ export function Interview({
             {result.fallback && <p style={basis}>AI가 시간 안에 답하지 못해 핵심 단어가 있는지로 판정했어요.</p>}
             <ul>
               {item.points.map((p, i) => (
-                <li key={p.label} data-hit={result.hit[i]} data-verdict={result.verdicts?.[i]}>
+                <li key={p.label} data-hit={result.hit[i]} data-verdict={result.verdicts?.[i]} style={result.verdicts?.[i] === "mentioned" ? mentioned : undefined}>
                   <b>
                     {status(result, i)}: {p.label}
                   </b>
@@ -420,7 +423,7 @@ export function Interview({
               <summary>납득되는 답변 보기</summary>
               <p>{item.q.strong}</p>
             </details>
-            {real && <Thumbs key={item.q.id + (follow ? "-follow" : "")} target="evaluate" />}
+            {real && <Thumbs key={"thumbs-" + item.q.id + (follow ? "-follow" : "")} target="evaluate" />}
             <div className="actions">
               {missing.length > 0 && !follow && <button className="primary" onClick={followUp}>꼬리 질문에 답하기</button>}
               <button
