@@ -15,9 +15,9 @@ const RESULT_LIMIT = 20 * 1024 * 1024;
 
 const STEPS = [
   "파일 구조 읽는 중",
-  "기능과 실행 순서 찾는 중",
-  "코드 설명 만드는 중",
-  "면접 질문 만드는 중",
+  "기능 찾는 중",
+  "실행 흐름과 설명 만드는 중",
+  "전체 소개와 면접 질문 만드는 중",
 ];
 
 const MB = 1024 * 1024;
@@ -33,7 +33,7 @@ export const DRAFT_KEY = "vibeon-draft";
 const LAYERS = ["전체 구조", "영역", "기능과 코드"];
 
 export function Start({
-  onDone, onLoad, user, canKeep,
+  onDone, onLoad, user, canKeep, account,
 }: {
   onDone: () => void;
   /** keep: 이 프로젝트의 질문과 답변을 보관해도 된다고 골랐는지 */
@@ -41,6 +41,8 @@ export function Start({
   user: User | null;
   /** 질문과 답변 보관에 동의한 사용자인지 (선택 동의) */
   canKeep: boolean;
+  /** 헤더와 같은 계정 메뉴. 로그인 직후 시작 화면으로 튕긴 것처럼 보이지 않게 보여 준다 */
+  account: React.ReactNode;
 }) {
   const [keepTexts, setKeepTexts] = useState(false);
   // 지금은 로그인 없이도 분석할 수 있다. 다시 로그인한 사람만 하게 하려면 LOGIN_REQUIRED를 true로 바꾼다
@@ -228,7 +230,7 @@ export function Start({
 
   return (
     <main className="start">
-      {!user && <a className="start-login" href="#/login">로그인</a>}
+      <div className="start-account">{account}</div>
       <div className="start-copy">
         <p className="start-brand">바이브온</p>
         <h1>

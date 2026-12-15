@@ -109,7 +109,7 @@ type AnalysisJob = {
   status: "queued" | "running" | "done" | "failed";
   /** queued일 때 대기 순번(1부터), 그 밖에는 null */
   queuePosition: number | null;
-  /** 0 파일 구조 읽는 중, 1 큰 영역으로 나누는 중, 2 영역 사이의 연결 찾는 중, 3 면접 질문 만드는 중 */
+  /** 0 파일 구조 읽는 중, 1 기능 찾는 중, 2 실행 흐름과 설명 만드는 중, 3 전체 소개와 면접 질문 만드는 중 */
   step: 0 | 1 | 2 | 3;
   /** failed일 때만 */
   error: string | null;
