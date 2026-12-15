@@ -2,15 +2,37 @@
 // 면접 준비의 1분·3분 소개. 윤성혜 담당. 서버 형식은 docs/specs/api-interview.md의 POST /api/interview/intro
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
-import type { IntroLine, IntroRequest, IntroResponse, MapNode } from "@/lib/types";
+import { isExample } from "@/lib/mock/data";
+import type { IntroLine, IntroRequest, IntroResponse, MapNode, PolishRequest, PolishResponse } from "@/lib/types";
 
 const WAIT_MS = 45000;
 const ROLE_MAX = 300;
 const STORY_MAX = 1000;
 
-// 탭이나 화면을 오가도 적은 내용과 만든 소개가 남도록 프로젝트별로 들고 있는다. 새로고침하면 사라진다
-type Kept = { role: string; story: string; intro: IntroResponse | null };
-const saved = new Map<string, Kept>();
+const POLISH_WAIT_MS = 30000;
+
+// 적는 중인 글과 만든 소개는 탭이나 화면을 오가도 남도록 들고 있는다. 새로고침하면 사라진다
+type Notes = { role: string; story: string };
+type Kept = Notes & { intro: IntroResponse | null };
+const drafts = new Map<string, Kept>();
+// 저장한 역할과 문제·해결은 이 브라우저에만 남긴다. 서버에는 저장하지 않는다
+const storeKey = (key: string) => `vibeon-intro-notes:${key}`;
+function readSaved(key: string): Notes | null {
+  try {
+    const raw = JSON.parse(localStorage.getItem(storeKey(key)) ?? "null");
+    return raw && typeof raw.role === "string" && typeof raw.story === "string" ? { role: raw.role, story: raw.story } : null;
+  } catch {
+    return null;
+  }
+}
+
+// 예시 프로젝트에서만 회색 안내 글로 보여 주고, 예시 소개에만 넣는다. 작성 칸에는 쓰지 않는다
+const EXAMPLE_NOTES: Notes = {
+  role: "혼자 만든 프로젝트로, 화면과 API, 로그인, 데이터베이스 설계를 모두 맡았습니다.",
+  story:
+    "처음에는 정원을 먼저 세고 나서 참여를 저장했는데, 마지막 한 자리에 두 명이 동시에 누르면 둘 다 통과해 정원이 넘는 문제가 있었습니다. 행 잠금이나 인원수를 조건부로 늘리는 방법도 검토했지만, 정원 확인과 저장을 하나의 트랜잭션으로 묶고 격리 수준을 Serializable로 올려 둘 중 한 요청만 성공하게 했습니다. 다만 실패한 요청은 아직 재시도가 없어 사용자에게 오류가 보이는 한계가 남아 있습니다.",
+};
+const EXAMPLE_SOURCE = "예시 프로젝트의 예시 글";
 
 const part = (n: MapNode) => ({ name: n.name, tech: n.tech, summary: n.summary, pitch: n.pitch, why: n.why ?? null });
 
@@ -25,7 +47,9 @@ const sentences = (s: string) => s.split(/(?<=[.!?。])\s+/).map((x) => x.trim()
 const line = (text: string, purpose: string, sources: string[]): IntroLine => ({ text, purpose, sources, traced: sources.length > 0 });
 
 /** 만들기 전에 보여 줄 예시. LLM을 부르지 않고 분석 결과를 이어 붙여서, 문장마다 출처를 정확히 안다 */
-export function exampleIntro(project: MapNode, story = ""): IntroResponse {
+type Note = { text: string; source: string };
+
+export function exampleIntro(project: MapNode, role?: Note, story?: Note): IntroResponse {
   const base = project.pitch?.trim() || project.summary;
   const one = sentences(base).map((text, i) =>
     line(
@@ -36,6 +60,12 @@ export function exampleIntro(project: MapNode, story = ""): IntroResponse {
       ["프로젝트 전체 · 설명"]
     )
   );
+  const mine = sentences(role?.text ?? "");
+  if (mine.length > 0) {
+    mine.forEach((text) => one.push(line(text, "내가 한 일을 분명히 해서, 팀 프로젝트라도 무엇을 맡았는지 면접관이 바로 알게 합니다.", [role!.source])));
+  } else {
+    one.push(line("(확인 필요) 내가 맡은 역할은 직접 채워 주세요.", "면접관은 이 프로젝트에서 본인이 무엇을 했는지 꼭 묻습니다. 코드만으로는 알 수 없어 직접 채워야 합니다.", []));
+  }
   const features = (project.children ?? []).slice(0, 4);
   const rest: IntroLine[] = [];
   if (features.length > 0) {
@@ -64,14 +94,14 @@ export function exampleIntro(project: MapNode, story = ""): IntroResponse {
       rest.push(line(`한계도 있습니다. ${end(f.why.limit)}`, "한계를 먼저 말해 문제를 스스로 알고 있음을 보여 주고, 개선 계획 질문으로 이어지게 합니다.", [`${where} · 한계`]));
     }
   }
-  const told = sentences(story.trim());
+  const told = sentences(story?.text ?? "");
   if (told.length > 0) {
     told.forEach((text, i) => rest.push(line(
-      i === 0 ? `가장 어려웠던 점을 말씀드리면, ${text}` : text,
+      i === 0 && !text.includes("어려웠") ? `가장 어려웠던 점을 말씀드리면, ${text}` : text,
       i === 0
         ? "3분 소개의 핵심입니다. 문제를 어떻게 찾고 풀었는지 보여 줘서 \"가장 어려웠던 점은?\" 질문에 미리 답합니다."
         : "무엇을 시도했고 결과가 어땠는지 이어 말해, 해결 과정을 스스로 설명할 수 있음을 보여 줍니다.",
-      ["내가 적은 문제·해결"]
+      [story!.source]
     )));
   } else {
     rest.push(line(
@@ -202,24 +232,131 @@ function Pick({ value, onChange }: { value: Length; onChange: (v: Length) => voi
   );
 }
 
+const field = { width: "100%", font: "inherit", padding: ".6rem .8rem", borderRadius: 8 } as const;
+
+type Polish = { before: string; missing: string[] } | null;
+const small = { border: "2px solid var(--ink)", borderRadius: 8, padding: ".3rem .75rem", background: "var(--paper)", color: "var(--ink)", font: "inherit", fontSize: ".85rem", fontWeight: 700, cursor: "pointer" } as const;
+
+/** 역할이나 문제·해결을 적는 칸. AI로 다듬은 글은 같은 칸에 들어가 바로 고칠 수 있고, 되돌릴 수 있다 */
+function NoteField({
+  id, kind, label, help, max, rows, value, example, onChange,
+}: {
+  id: string; kind: "role" | "story"; label: string; help: string; max: number; rows: number;
+  value: string; example: string; onChange: (v: string) => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [polish, setPolish] = useState<Polish>(null);
+
+  async function run() {
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), POLISH_WAIT_MS);
+    const body: PolishRequest = { field: kind, text: value.trim() };
+    setBusy(true);
+    setError("");
+    try {
+      const made = await api<PolishResponse>("/api/interview/polish", { method: "POST", body: JSON.stringify(body), signal: stop.signal });
+      setPolish({ before: polish?.before ?? value, missing: made.missing });
+      onChange(made.text);
+    } catch (e) {
+      setError(
+        stop.signal.aborted
+          ? "AI 응답이 시간 안에 오지 않았습니다. 잠시 후 다시 시도해 주세요."
+          : e instanceof Error && e.message ? e.message : "글을 다듬지 못했습니다. 잠시 후 다시 시도해 주세요."
+      );
+    } finally {
+      clearTimeout(timer);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div>
+      <label htmlFor={id} style={{ ...gap, display: "block", fontWeight: 700 }}>{label}</label>
+      <p id={`${id}-help`} style={{ ...muted, marginBottom: ".3rem" }}>{help}</p>
+      <textarea
+        id={id}
+        rows={rows}
+        maxLength={max}
+        value={value}
+        aria-describedby={`${id}-help`}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={`예: ${example}`}
+        style={{ ...field, outline: polish ? "3px solid var(--mark-soft)" : undefined }}
+      />
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".5rem", marginTop: ".3rem" }}>
+        <button type="button" style={{ ...small, opacity: busy || !value.trim() ? 0.45 : 1 }} disabled={busy || !value.trim()} onClick={run}>
+          {busy ? "다듬는 중" : polish ? "다시 다듬기" : "AI로 다듬기"}
+        </button>
+        {polish && (
+          <button type="button" style={small} disabled={busy} onClick={() => { onChange(polish.before); setPolish(null); }}>
+            되돌리기
+          </button>
+        )}
+        {polish && <span style={{ color: "var(--good)", fontSize: ".85rem", fontWeight: 700 }}>AI가 다듬었습니다. 자유롭게 고쳐 써도 됩니다.</span>}
+        <span style={{ ...muted, marginLeft: "auto", fontSize: ".8rem" }}>{value.length} / {max}</span>
+      </div>
+      {error && <p className="error" role="alert">{error}</p>}
+      {polish && polish.missing.length > 0 && (
+        <div style={{ marginTop: ".5rem", background: "var(--bad-soft)", borderRadius: 8, padding: ".6rem .8rem", fontSize: ".88rem" }}>
+          <b>더 채우면 좋은 부분</b>
+          <ul style={{ color: "var(--bad)" }}>
+            {polish.missing.map((m) => <li key={m}>· {m}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Intro({ project }: { project: MapNode }) {
   const key = project.id + project.name;
-  const kept = saved.get(key);
+  const kept = drafts.get(key);
   const [role, setRole] = useState(kept?.role ?? "");
   const [story, setStory] = useState(kept?.story ?? "");
   const [intro, setIntro] = useState<IntroResponse | null>(kept?.intro ?? null);
-  const keep = (change: Partial<Kept>) =>
-    saved.set(key, { role, story, intro, ...saved.get(key), ...change });
+  const [notes, setNotes] = useState<Notes | null>(null);
+  const [savedAt, setSavedAt] = useState("");
+  const keep = (change: Partial<Kept>) => drafts.set(key, { role, story, intro, ...drafts.get(key), ...change });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [length, setLength] = useState<Length>("one");
 
-  const example = exampleIntro(project, story);
+  // 저장한 글은 브라우저에서만 읽을 수 있어서 화면이 뜬 뒤에 읽는다
+  useEffect(() => {
+    const stored = readSaved(key);
+    setNotes(stored);
+    if (stored && !drafts.has(key)) {
+      setRole(stored.role);
+      setStory(stored.story);
+    }
+  }, [key]);
+
+  const changed = notes !== null && (notes.role !== role || notes.story !== story);
+  const sample = isExample();
+  const pick = (mine: string | undefined, example: string, source: string): Note | undefined =>
+    mine?.trim() ? { text: mine.trim(), source } : sample ? { text: example, source: EXAMPLE_SOURCE } : undefined;
+  const example = exampleIntro(
+    project,
+    pick(notes?.role, EXAMPLE_NOTES.role, "내가 적은 역할"),
+    pick(notes?.story, EXAMPLE_NOTES.story, "내가 적은 문제·해결"),
+  );
+
+  function save() {
+    const next = { role: role.trim(), story: story.trim() };
+    localStorage.setItem(storeKey(key), JSON.stringify(next));
+    setNotes(next);
+    setRole(next.role);
+    setStory(next.story);
+    keep(next);
+    setSavedAt(new Date().toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" }));
+  }
 
   async function make() {
+    if (!notes) return;
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), WAIT_MS);
-    const body: IntroRequest = { project: part(project), features: (project.children ?? []).map(part), role: role.trim(), story: story.trim() };
+    const body: IntroRequest = { project: part(project), features: (project.children ?? []).map(part), role: notes.role, story: notes.story };
     setBusy(true);
     setError("");
     try {
@@ -238,6 +375,8 @@ export function Intro({ project }: { project: MapNode }) {
     }
   }
 
+  const step = { fontSize: ".8rem", fontWeight: 800, color: "var(--muted)", marginTop: "1.4rem" } as const;
+
   return (
     <section>
       <h2>1분 · 3분 소개</h2>
@@ -255,38 +394,38 @@ export function Intro({ project }: { project: MapNode }) {
         <p>1분 소개는 3분 소개의 앞부분이 되도록 만들어, 시간이 늘어나도 말이 끊기지 않게 준비합니다.</p>
       </details>
 
-      <label htmlFor="intro-role" style={{ ...gap, display: "block", fontWeight: 700 }}>내가 맡은 역할</label>
-      <textarea
-        id="intro-role"
-        rows={2}
-        maxLength={ROLE_MAX}
-        value={role}
-        onChange={(e) => { setRole(e.target.value); keep({ role: e.target.value }); }}
-        placeholder="예: 혼자 만들었고 화면과 서버를 모두 맡았습니다. 코드만으로는 알 수 없어서 직접 적어 주세요."
-        style={{ width: "100%", font: "inherit", padding: ".6rem .8rem", borderRadius: 8 }}
+      <p style={step}>1. 내 이야기 적기</p>
+      <NoteField
+        id="intro-role" kind="role" label="내가 맡은 역할" max={ROLE_MAX} rows={2}
+        help="코드만으로는 알 수 없어서 직접 적어 주세요. 팀이었는지, 무엇을 맡았는지, 직접 한 일이 드러나면 좋습니다."
+        value={role} example={sample ? EXAMPLE_NOTES.role : "혼자 만들었고 화면과 서버를 모두 맡았습니다."}
+        onChange={(v) => { setRole(v); keep({ role: v }); }}
       />
-      <label htmlFor="intro-story" style={{ ...gap, display: "block", fontWeight: 700 }}>어려웠던 문제와 해결 과정</label>
-      <p id="intro-story-help" style={{ ...muted, marginBottom: ".3rem" }}>
-        3분 소개의 핵심입니다. 무엇이 문제였고, 무엇을 했고, 결과가 어땠는지 적어 주세요. 비워 두면 &ldquo;(확인 필요)&rdquo;로 남깁니다.
-      </p>
-      <textarea
-        id="intro-story"
-        rows={4}
-        maxLength={STORY_MAX}
-        value={story}
-        aria-describedby="intro-story-help"
-        onChange={(e) => { setStory(e.target.value); keep({ story: e.target.value }); }}
-        placeholder="예: 정원이 한 자리 남았을 때 두 명이 동시에 참여하면 둘 다 들어가는 문제가 있었습니다. 정원 확인과 저장을 한 트랜잭션으로 묶어 한 명만 성공하게 했습니다."
-        style={{ width: "100%", font: "inherit", padding: ".6rem .8rem", borderRadius: 8 }}
+      <NoteField
+        id="intro-story" kind="story" label="어려웠던 문제와 해결 과정" max={STORY_MAX} rows={4}
+        help="3분 소개의 핵심입니다. 무엇이 문제였고, 무엇을 했고, 결과가 어땠는지 적어 주세요. 비워 두면 “(확인 필요)”로 남깁니다."
+        value={story} example={sample ? EXAMPLE_NOTES.story : "정원이 한 자리 남았을 때 두 명이 동시에 참여하면 둘 다 들어가는 문제가 있었습니다. 정원 확인과 저장을 한 트랜잭션으로 묶어 한 명만 성공하게 했습니다."}
+        onChange={(v) => { setStory(v); keep({ story: v }); }}
       />
-      <p style={{ ...muted, textAlign: "right", fontSize: ".8rem" }}>{story.length} / {STORY_MAX}</p>
-      <div className="actions" style={{ marginTop: ".6rem" }}>
-        <button className="primary" disabled={busy} onClick={make}>
-          {busy ? "소개를 만드는 중" : intro ? "다시 만들기" : "1분·3분 소개 만들기"}
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".6rem", marginTop: ".8rem" }}>
+        <button type="button" className="primary" onClick={save}>저장</button>
+        {notes && !changed && <span style={{ color: "var(--good)", fontSize: ".85rem", fontWeight: 700 }}>✓ 저장됨{savedAt ? ` (${savedAt})` : ""}</span>}
+        {changed && <span style={{ color: "var(--bad)", fontSize: ".85rem", fontWeight: 700 }}>● 저장하지 않은 변경이 있습니다</span>}
+      </div>
+      <p style={muted}>저장은 이 브라우저에만 됩니다. 서버에는 저장하지 않습니다.</p>
+
+      <p style={step}>2. 소개 만들기</p>
+      <div className="actions" style={{ marginTop: ".4rem" }}>
+        <button className="primary" disabled={busy || !notes} onClick={make}>
+          {busy ? "소개를 만드는 중" : intro ? "저장한 내용으로 다시 만들기" : "저장한 내용으로 1분·3분 소개 만들기"}
         </button>
       </div>
       <p style={muted}>
-        코드는 보내지 않고 분석 결과의 설명과 적은 역할, 문제와 해결 과정만 보냅니다. 서버는 저장하지 않습니다. 분석에 없는 내용은 &ldquo;(확인 필요)&rdquo;로 남깁니다.
+        {!notes
+          ? "먼저 1번을 저장해 주세요. 비워 두고 저장해도 됩니다(그 자리는 “확인 필요”)."
+          : changed
+            ? "지금 고친 내용은 아직 반영되지 않습니다. 저장하면 반영됩니다."
+            : "저장한 역할과 문제·해결, 분석 결과를 종합해 만듭니다. 코드는 보내지 않고, 서버는 저장하지 않습니다. 분석에 없는 내용은 “(확인 필요)”로 남깁니다."}
       </p>
       {error && <p className="error" role="alert">{error}</p>}
 
@@ -315,7 +454,7 @@ export function Intro({ project }: { project: MapNode }) {
           </h3>
           <Lines id="intro-example" lines={length === "one" ? example.oneMinute : example.threeMinute} />
           <p style={{ ...muted, marginTop: ".8rem", background: "var(--soft)", borderRadius: 8, padding: ".6rem .8rem" }}>
-            예시는 분석 결과를 이어 붙여 만든 글입니다. 역할을 적고 만들면 내 프로젝트에 맞춘 소개가 만들어집니다. 문장에 마우스를 올리면 왜 필요한 문장인지와 출처가 보입니다.
+            예시는 분석 결과와 저장한 내용을 이어 붙여 만든 글입니다. 2번에서 만들면 내 프로젝트에 맞춘 소개가 만들어집니다. 문장에 마우스를 올리면 왜 필요한 문장인지와 출처가 보입니다.
           </p>
         </>
       )}

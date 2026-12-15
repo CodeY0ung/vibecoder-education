@@ -80,3 +80,13 @@ export type IntroResponse = {
   /** 근거가 없어 본인이 직접 채워야 하는 부분 */
   toConfirm: string[];
 };
+
+/** 면접 준비에서 적은 역할이나 문제와 해결 과정을 AI로 다듬을 때 보내는 글. 형식은 docs/specs/api-interview.md */
+export type PolishRequest = { field: "role" | "story"; text: string };
+
+export type PolishResponse = {
+  /** 다듬은 글. 적지 않은 사실은 보태지 않는다 */
+  text: string;
+  /** 면접에서 물을 만한데 적지 않은 부분 */
+  missing: string[];
+};

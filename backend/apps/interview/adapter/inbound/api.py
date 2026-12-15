@@ -1,8 +1,8 @@
 import time
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field
 
 from apps.interview.app.evaluate_service import EvaluateService
 from apps.interview.app.intro_service import IntroService
@@ -145,3 +145,28 @@ async def make_intro(
         raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
     metrics.record("intro", ok=True, ms=int((time.monotonic() - started) * 1000), confirm=len(result.to_confirm))
     return IntroResponse.model_validate(result)
+
+
+class PolishRequest(ApiModel):
+    field: Literal["role", "story"]  # 내가 맡은 역할, 어려웠던 문제와 해결 과정
+    text: str = Field(min_length=1)
+
+
+class PolishResponse(_Out):
+    text: str
+    missing: list[str]
+
+
+@router.post("/polish", response_model=PolishResponse)
+async def polish_story(
+    body: PolishRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+) -> PolishResponse:
+    """면접 준비의 내가 맡은 역할이나 어려웠던 문제와 해결 과정을 다듬는다. 받은 글은 저장하지 않는다."""
+    started = time.monotonic()
+    try:
+        result = await service.polish(body.field, body.text, client=request.client.host if request.client else "unknown")
+    except rules.EvaluationError as error:
+        metrics.record("polish", ok=False, reason=type(error).__name__)
+        raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record("polish", ok=True, field=body.field, ms=int((time.monotonic() - started) * 1000), missing=len(result.missing))
+    return PolishResponse.model_validate(result)
