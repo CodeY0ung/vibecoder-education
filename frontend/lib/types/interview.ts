@@ -90,3 +90,26 @@ export type PolishResponse = {
   /** 면접에서 물을 만한데 적지 않은 부분 */
   missing: string[];
 };
+
+/** 면접 준비 [선택 이유] 카드의 다른 방법 비교를 부탁할 때 보내는 글. 형식은 docs/specs/api-interview.md */
+export type CompareRequest = {
+  name: string;
+  summary: string;
+  choice: string;
+  /** 고른 이유(분석 결과의 pitch) */
+  reason: string;
+  /** 화면에서 나눈 다른 방법. 1~5개 */
+  alternatives: string[];
+  limit: string;
+};
+
+/** 다른 방법 하나와 고른 방법의 비교. 코드를 본 것이 아니라 일반 기술 지식으로 쓴다 */
+export type Comparison = {
+  alternative: string;
+  /** 이 방법보다 내가 고른 방법이 나은 이유 */
+  whyMine: string;
+  /** 이 방법이 더 나을 때 */
+  whenBetter: string;
+};
+
+export type CompareResponse = { comparisons: Comparison[] };

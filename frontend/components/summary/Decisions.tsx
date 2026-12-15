@@ -1,6 +1,7 @@
 "use client";
 // 면접 준비의 선택 이유. 윤성혜 담당. 분석 결과(why, pitch, questions)를 그대로 읽고 형식은 바꾸지 않는다
 import type { MapNode } from "@/lib/types";
+import { Alternatives } from "./Alternatives";
 
 type Found = { node: MapNode; path: string[] };
 
@@ -20,7 +21,7 @@ export function spoken(node: MapNode): string {
 
 const ASKS = [
   { q: "① 왜 이걸 골랐나요?", hint: "고른 방법과 이유" },
-  { q: "② 다른 방법은요?", hint: "검토할 수 있었던 대안" },
+  { q: "② 다른 방법은요?", hint: "마우스를 올리면 비교" },
   { q: "③ 단점은요?", hint: "내가 먼저 말할 약점" },
 ];
 
@@ -42,7 +43,7 @@ export function Decisions({ decisions, go }: { decisions: Found[]; go: (path: st
         const why = node.why!;
         const answers = [
           <><b>{why.choice}</b> 방식을 썼습니다.{node.pitch?.trim() ? ` ${end(node.pitch)}` : ""}</>,
-          why.alternative,
+          <Alternatives key="alt" node={node} />,
           why.limit,
         ];
         return (
