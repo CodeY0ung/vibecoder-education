@@ -8,6 +8,9 @@ import type { AskRequest, AskResponse, Source } from "@/lib/types";
 import { VisualView } from "./Visual";
 import { Thumbs } from "../feedback/Thumbs";
 
+/** 다른 화면이 질문을 넘길 때 쓰는 신호. detail: { question: string }. 받으면 창을 열고 입력칸에 적어 둔다(바로 묻지는 않는다) */
+export const FILL_QUESTION = "vibeon:fill-question";
+
 export function Assistant({
   open,
   setOpen,
@@ -69,6 +72,20 @@ export function Assistant({
       onStep(null);
     };
   }, [onStep]);
+
+  // 면접 준비의 "이어서 나올 질문" 화살표가 보낸 질문을 입력칸에 적어 둔다. 보내기는 사용자가 한다
+  useEffect(() => {
+    const fill = (e: Event) => {
+      const q = (e as CustomEvent<{ question?: string }>).detail?.question?.trim();
+      if (!q) return;
+      e.preventDefault();
+      setText(q.slice(0, 500));
+      setMessage("");
+      setOpen(true);
+    };
+    window.addEventListener(FILL_QUESTION, fill);
+    return () => window.removeEventListener(FILL_QUESTION, fill);
+  }, [setOpen]);
 
   /** 실제 분석 결과: 화면의 코드를 근거로 서버가 답한다. */
   async function askServer(q: string, allowGuess: boolean) {
