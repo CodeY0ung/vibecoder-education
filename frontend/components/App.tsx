@@ -11,6 +11,7 @@ import { Questions } from "./map/Questions";
 import { Summary } from "./summary/Summary";
 import { Assistant } from "./assistant/Assistant";
 import { Interview } from "./interview/Interview";
+import { Notebook } from "./summary/Notebook";
 import { replayTour } from "./tour/Tour";
 import { Login, type User } from "./account/Login";
 import { UserMenu } from "./account/UserMenu";
@@ -152,12 +153,12 @@ export function App() {
   if (route === "login") return <Login failed={loginFailed} />;
   if (route === "admin") return <Admin user={user} />;
   if (route === "privacy") return <Privacy />;
-  if (!["map", "summary", "interview", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} canKeep={consent.keepText} account={account} />;
+  if (!["map", "summary", "interview", "notes", "erd", "flow"].includes(route)) return <Start onDone={start} onLoad={load} user={user} canKeep={consent.keepText} account={account} />;
   // ERD, 흐름, 튜토리얼은 예시 데이터만 있으므로 불러온 결과에서는 숨긴다
   const example = isExample();
   // 면접관 모드는 예시이거나, 분석 결과에 면접 항목이 있을 때 연다
   const canInterview = example || interview.length > 0;
-  const view = example || route === "summary" || (route === "interview" && canInterview) ? route : "map";
+  const view = example || route === "summary" || ((route === "interview" || route === "notes") && canInterview) ? route : "map";
   const interviewing = view === "interview";
 
   const found = trail(view === "map" ? ids : []);
@@ -221,6 +222,7 @@ export function App() {
           <a href={mapHash([])} aria-current={view === "map" || view === "erd" || view === "flow" ? "page" : undefined}>지도</a>
           <a href="#/summary" aria-current={view === "summary" ? "page" : undefined}>면접 준비</a>
           {canInterview && <a href="#/interview" aria-current={interviewing ? "page" : undefined}>면접관 모드</a>}
+          {canInterview && <a href="#/notes" aria-current={view === "notes" ? "page" : undefined}>오답노트</a>}
         </nav>
         {example && <button className="replay-tour" onClick={replayTour}>튜토리얼</button>}
         {/* 면접 질문을 만들지 않은 결과에는 질문 수를 보이지 않는다 */}
@@ -240,8 +242,10 @@ export function App() {
         </div>
       )}
 
-      {interviewing ? null : view === "summary" ? (
-        <Summary known={known} go={go} />
+      {interviewing ? null : view === "notes" ? (
+        <Notebook go={go} canPractice={canInterview} />
+      ) : view === "summary" ? (
+        <Summary known={known} go={go} canInterview={canInterview} />
       ) : view === "erd" || view === "flow" ? (
         <div className="layout single">
           <main>

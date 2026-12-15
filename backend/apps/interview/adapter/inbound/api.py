@@ -7,6 +7,7 @@ from pydantic import ConfigDict, Field
 from apps.interview.app.evaluate_service import EvaluateService
 from apps.interview.app.intro_service import IntroService
 from apps.interview.dependencies import get_evaluate_service, get_intro_service
+from apps.interview.domain import compare as compared
 from apps.interview.domain import evaluation as rules
 from apps.interview.domain import intro as made
 from core import consent, metrics
@@ -17,6 +18,16 @@ from core.schema import ApiModel
 router = APIRouter(prefix="/api/interview", tags=["interview"])
 
 _STATUS = {rules.TooLarge: 413, rules.RateLimited: 429, rules.JudgeFailed: 502}
+
+
+def signed_in(user: Annotated[CurrentUser | None, Depends(get_current_user)]) -> CurrentUser:
+    """면접의 AI 기능은 LLM 비용이 들어 로그인한 사람만 쓴다. 손님은 모델을 부르기 전에 401로 돌려보낸다."""
+    if user is None:
+        raise HTTPException(status_code=401, detail="로그인한 뒤에 쓸 수 있습니다.")
+    return user
+
+
+SignedIn = Annotated[CurrentUser, Depends(signed_in)]
 
 
 class PointSchema(ApiModel):
@@ -64,7 +75,7 @@ class EvaluateResponse(_Out):
 @router.post("/evaluate", response_model=EvaluateResponse)
 async def evaluate(
     body: EvaluateRequest, request: Request, service: Annotated[EvaluateService, Depends(get_evaluate_service)],
-    user: Annotated[CurrentUser | None, Depends(get_current_user)],
+    user: SignedIn,
 ) -> EvaluateResponse:
     started = time.monotonic()
     try:
@@ -85,7 +96,7 @@ async def evaluate(
         claimed=sum(1 for item in result.results if item.verdict == "used"),
     )
     consent.keep(
-        user.id if user else None, body.store, "evaluate", question=body.question, answer=body.answer,
+        user.id, body.store, "evaluate", question=body.question, answer=body.answer,
         result="; ".join(f"{point.label}={item.verdict}:{item.quote or ''}" for point, item in zip(body.points, result.results)),
     )
     return EvaluateResponse.model_validate(result)
@@ -132,6 +143,7 @@ class IntroResponse(_Out):
 @router.post("/intro", response_model=IntroResponse)
 async def make_intro(
     body: IntroRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+    _user: SignedIn,
 ) -> IntroResponse:
     """면접 준비 화면의 1분·3분 소개. 코드는 받지 않고 분석 결과의 설명만 받는다."""
     started = time.monotonic()
@@ -160,6 +172,7 @@ class PolishResponse(_Out):
 @router.post("/polish", response_model=PolishResponse)
 async def polish_story(
     body: PolishRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+    _user: SignedIn,
 ) -> PolishResponse:
     """면접 준비의 내가 맡은 역할이나 어려웠던 문제와 해결 과정을 다듬는다. 받은 글은 저장하지 않는다."""
     started = time.monotonic()
@@ -170,3 +183,44 @@ async def polish_story(
         raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
     metrics.record("polish", ok=True, field=body.field, ms=int((time.monotonic() - started) * 1000), missing=len(result.missing))
     return PolishResponse.model_validate(result)
+
+
+class CompareRequest(ApiModel):
+    name: str
+    summary: str
+    choice: str
+    reason: str = ""  # 고른 이유(분석 결과의 pitch)
+    alternatives: list[str] = Field(min_length=1)
+    limit: str
+
+
+class ComparisonSchema(_Out):
+    alternative: str
+    why_mine: str
+    when_better: str
+
+
+class CompareResponse(ApiModel):
+    comparisons: list[ComparisonSchema]
+
+
+@router.post("/compare", response_model=CompareResponse)
+async def compare_alternatives(
+    body: CompareRequest, request: Request, service: Annotated[IntroService, Depends(get_intro_service)],
+    _user: SignedIn,
+) -> CompareResponse:
+    """[선택 이유] 카드의 다른 방법마다 고른 방법과 비교한다. 코드는 받지 않고 받은 글은 저장하지 않는다."""
+    started = time.monotonic()
+    card = compared.Card(
+        body.name, body.summary, body.choice, body.reason,
+        tuple(a.strip() for a in body.alternatives if a.strip()), body.limit,
+    )
+    try:
+        result = await service.compare(card, client=request.client.host if request.client else "unknown")
+    except ValueError as error:  # 다른 방법이 비어 있음
+        raise HTTPException(status_code=422, detail=str(error))
+    except rules.EvaluationError as error:
+        metrics.record("compare", ok=False, reason=type(error).__name__)
+        raise HTTPException(status_code=_STATUS[type(error)], detail=str(error))
+    metrics.record("compare", ok=True, ms=int((time.monotonic() - started) * 1000), count=len(result))
+    return CompareResponse(comparisons=[ComparisonSchema.model_validate(c) for c in result])

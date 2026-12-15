@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { isExample } from "@/lib/mock/data";
 import type { IntroLine, IntroRequest, IntroResponse, MapNode, PolishRequest, PolishResponse } from "@/lib/types";
+import { LOGIN_NOTE, useSignedIn } from "../interview/signedIn";
 
 const WAIT_MS = 45000;
 const ROLE_MAX = 300;
@@ -239,10 +240,12 @@ const small = { border: "2px solid var(--ink)", borderRadius: 8, padding: ".3rem
 
 /** 역할이나 문제·해결을 적는 칸. AI로 다듬은 글은 같은 칸에 들어가 바로 고칠 수 있고, 되돌릴 수 있다 */
 function NoteField({
-  id, kind, label, help, max, rows, value, example, onChange,
+  id, kind, label, help, max, rows, value, example, onChange, locked,
 }: {
   id: string; kind: "role" | "story"; label: string; help: string; max: number; rows: number;
   value: string; example: string; onChange: (v: string) => void;
+  /** 손님이면 AI로 다듬기를 막는다 */
+  locked: boolean;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -285,16 +288,22 @@ function NoteField({
         style={{ ...field, outline: polish ? "3px solid var(--mark-soft)" : undefined }}
       />
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".5rem", marginTop: ".3rem" }}>
-        <button type="button" style={{ ...small, opacity: busy || !value.trim() ? 0.45 : 1 }} disabled={busy || !value.trim()} onClick={run}>
-          {busy ? "다듬는 중" : polish ? "다시 다듬기" : "AI로 다듬기"}
-        </button>
+        {polish && <span style={{ color: "var(--good)", fontSize: ".85rem", fontWeight: 700 }}>AI가 다듬었습니다. 자유롭게 고쳐 써도 됩니다.</span>}
+        <span style={{ ...muted, marginLeft: "auto", fontSize: ".8rem" }}>{value.length} / {max}</span>
         {polish && (
           <button type="button" style={small} disabled={busy} onClick={() => { onChange(polish.before); setPolish(null); }}>
             되돌리기
           </button>
         )}
-        {polish && <span style={{ color: "var(--good)", fontSize: ".85rem", fontWeight: 700 }}>AI가 다듬었습니다. 자유롭게 고쳐 써도 됩니다.</span>}
-        <span style={{ ...muted, marginLeft: "auto", fontSize: ".8rem" }}>{value.length} / {max}</span>
+        <button
+          type="button"
+          style={{ ...small, opacity: busy || !value.trim() || locked ? 0.45 : 1 }}
+          disabled={busy || !value.trim() || locked}
+          title={locked ? "로그인하면 쓸 수 있어요" : undefined}
+          onClick={run}
+        >
+          {busy ? "다듬는 중" : polish ? "다시 다듬기" : "AI로 다듬기"}
+        </button>
       </div>
       {error && <p className="error" role="alert">{error}</p>}
       {polish && polish.missing.length > 0 && (
@@ -333,6 +342,8 @@ export function Intro({ project }: { project: MapNode }) {
   }, [key]);
 
   const changed = notes !== null && (notes.role !== role || notes.story !== story);
+  // 소개 만들기와 다듬기는 LLM 비용이 들어 로그인한 사람만 쓴다. 저장과 예시 소개는 손님도 쓴다
+  const locked = useSignedIn() === false;
   const sample = isExample();
   const pick = (mine: string | undefined, example: string, source: string): Note | undefined =>
     mine?.trim() ? { text: mine.trim(), source } : sample ? { text: example, source: EXAMPLE_SOURCE } : undefined;
@@ -375,51 +386,61 @@ export function Intro({ project }: { project: MapNode }) {
     }
   }
 
-  const step = { fontSize: ".8rem", fontWeight: 800, color: "var(--muted)", marginTop: "1.4rem" } as const;
+  const step = { fontSize: "1.05rem", fontWeight: 800, margin: "0 0 .2rem" } as const;
+  const block = { background: "var(--paper)", borderRadius: 12, padding: "1.1rem 1.3rem", margin: ".9rem 0" } as const;
 
   return (
     <section>
       <h2>1분 · 3분 소개</h2>
-      <details>
-        <summary>왜 두 가지 버전이 필요한가요?</summary>
-        <p>면접에서는 같은 프로젝트라도 질문의 깊이가 다릅니다.</p>
-        <ul>
+      <div style={{ background: "var(--paper)", borderLeft: "5px solid var(--mark-line)", borderRadius: 8, padding: ".8rem 1rem", margin: ".6rem 0 1.2rem" }}>
+        <p><b>왜 두 가지 버전을 준비하나요?</b> 면접에서는 같은 프로젝트라도 질문의 깊이가 다릅니다.</p>
+        <ol style={{ margin: ".3rem 0 .3rem 1.2rem", listStyle: "decimal" }}>
           <li>
             <b>1분 소개</b>: &ldquo;프로젝트를 간단히 소개해 주세요&rdquo;처럼 첫인상을 정하는 질문에 씁니다. 무엇을 왜 만들었는지, 내가 한 일, 핵심 기술을 짧게 전달해 면접관이 더 묻고 싶게 만드는 것이 목적입니다.
           </li>
           <li>
             <b>3분 소개</b>: &ldquo;가장 자신 있는 프로젝트를 자세히 설명해 주세요&rdquo;처럼 깊이 있는 질문에 씁니다. 구조, 기술 선택의 이유, 어려웠던 점과 해결 과정, 한계까지 말할 수 있는지를 보여 줍니다.
           </li>
-        </ul>
+        </ol>
         <p>1분 소개는 3분 소개의 앞부분이 되도록 만들어, 시간이 늘어나도 말이 끊기지 않게 준비합니다.</p>
-      </details>
+      </div>
 
+      <div style={block}>
       <p style={step}>1. 내 이야기 적기</p>
       <NoteField
         id="intro-role" kind="role" label="내가 맡은 역할" max={ROLE_MAX} rows={2}
         help="코드만으로는 알 수 없어서 직접 적어 주세요. 팀이었는지, 무엇을 맡았는지, 직접 한 일이 드러나면 좋습니다."
         value={role} example={sample ? EXAMPLE_NOTES.role : "혼자 만들었고 화면과 서버를 모두 맡았습니다."}
-        onChange={(v) => { setRole(v); keep({ role: v }); }}
+        onChange={(v) => { setRole(v); keep({ role: v }); }} locked={locked}
       />
       <NoteField
         id="intro-story" kind="story" label="어려웠던 문제와 해결 과정" max={STORY_MAX} rows={4}
         help="3분 소개의 핵심입니다. 무엇이 문제였고, 무엇을 했고, 결과가 어땠는지 적어 주세요. 비워 두면 “(확인 필요)”로 남깁니다."
         value={story} example={sample ? EXAMPLE_NOTES.story : "정원이 한 자리 남았을 때 두 명이 동시에 참여하면 둘 다 들어가는 문제가 있었습니다. 정원 확인과 저장을 한 트랜잭션으로 묶어 한 명만 성공하게 했습니다."}
-        onChange={(v) => { setStory(v); keep({ story: v }); }}
+        onChange={(v) => { setStory(v); keep({ story: v }); }} locked={locked}
       />
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: ".6rem", marginTop: ".8rem" }}>
-        <button type="button" className="primary" onClick={save}>저장</button>
+      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "flex-end", gap: ".6rem", marginTop: ".8rem" }}>
         {notes && !changed && <span style={{ color: "var(--good)", fontSize: ".85rem", fontWeight: 700 }}>✓ 저장됨{savedAt ? ` (${savedAt})` : ""}</span>}
         {changed && <span style={{ color: "var(--bad)", fontSize: ".85rem", fontWeight: 700 }}>● 저장하지 않은 변경이 있습니다</span>}
+        <button type="button" className="primary" onClick={save}>저장</button>
       </div>
-      <p style={muted}>저장은 이 브라우저에만 됩니다. 서버에는 저장하지 않습니다.</p>
+      <p style={{ ...muted, textAlign: "right" }}>저장은 이 브라우저에만 됩니다. 서버에는 저장하지 않습니다.</p>
 
+      </div>
+
+      <div style={block}>
       <p style={step}>2. 소개 만들기</p>
       <div className="actions" style={{ marginTop: ".4rem" }}>
-        <button className="primary" disabled={busy || !notes} onClick={make}>
+        <button className="primary" disabled={busy || !notes || locked} onClick={make}>
           {busy ? "소개를 만드는 중" : intro ? "저장한 내용으로 다시 만들기" : "저장한 내용으로 1분·3분 소개 만들기"}
         </button>
       </div>
+      {locked ? (
+        <p style={{ ...muted, background: "var(--mark-soft)", borderRadius: 8, padding: ".6rem .8rem" }}>
+          <b style={{ color: "var(--ink)" }}>로그인하면 AI로 소개를 만들고 글을 다듬을 수 있어요.</b> {LOGIN_NOTE} 저장과 3번의 예시 소개는 로그인 없이 쓸 수 있어요.{" "}
+          <a href="#/login">로그인하기</a>
+        </p>
+      ) : (
       <p style={muted}>
         {!notes
           ? "먼저 1번을 저장해 주세요. 비워 두고 저장해도 됩니다(그 자리는 “확인 필요”)."
@@ -427,8 +448,12 @@ export function Intro({ project }: { project: MapNode }) {
             ? "지금 고친 내용은 아직 반영되지 않습니다. 저장하면 반영됩니다."
             : "저장한 역할과 문제·해결, 분석 결과를 종합해 만듭니다. 코드는 보내지 않고, 서버는 저장하지 않습니다. 분석에 없는 내용은 “(확인 필요)”로 남깁니다."}
       </p>
+      )}
       {error && <p className="error" role="alert">{error}</p>}
+      </div>
 
+      <div style={block}>
+      <p style={step}>3. 소개 보기</p>
       <Pick value={length} onChange={setLength} />
       {intro ? (
         <>
@@ -458,6 +483,7 @@ export function Intro({ project }: { project: MapNode }) {
           </p>
         </>
       )}
+      </div>
     </section>
   );
 }
