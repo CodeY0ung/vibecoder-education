@@ -279,7 +279,7 @@ export function App() {
       )}
 
       {interviewing ? null : view === "summary" ? (
-        <Summary known={known} go={go} />
+        <Summary known={known} go={go} canInterview={canInterview} />
       ) : view === "erd" || view === "flow" ? (
         <div className="layout single">
           <main>
