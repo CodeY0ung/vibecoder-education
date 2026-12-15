@@ -93,7 +93,10 @@ export function Interview({
       : phase === "feedback" && result
         ? missing.length === 0
           ? "좋습니다. 핵심을 모두 짚었어요."
-          : "핵심 " + missing.length + "가지가 빠졌습니다. " + missing[0].label + " 부분을 더 듣고 싶어요."
+          : follow
+            ? // 꼬리 질문까지 답했으면 더 묻지 않고 넘어간다
+              "핵심 " + missing.length + "가지가 아직 빠졌습니다. " + (index + 1 < count ? "다음 질문으로 넘어갈게요." : "면접을 마칠게요.")
+            : "핵심 " + missing.length + "가지가 빠졌습니다. " + missing[0].label + " 부분을 더 듣고 싶어요."
         : "";
 
   useEffect(() => {
