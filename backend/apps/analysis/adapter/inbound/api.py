@@ -77,7 +77,10 @@ def _http_error(error: errors.AnalysisError) -> HTTPException:
     return HTTPException(status_code=_STATUS[type(error)], detail=str(error))
 
 
-def _client(request: Request) -> str:
+def _client(request: Request, user: CurrentUser | None) -> str:
+    # 로그인했으면 계정별로, 아니면 주소별로 센다. 같은 와이파이를 쓰는 사람끼리 한도를 나눠 쓰지 않게
+    if user:
+        return f"user:{user.id}"
     # 프록시 뒤에서는 uvicorn이 실제 주소를 넣어 주어야 한다 (--proxy-headers)
     return request.client.host if request.client else "unknown"
 
@@ -103,7 +106,7 @@ async def create_analysis(
     _configure(service)
     try:
         job = await service.submit_repository(
-            body.source_url, logged_in=user is not None, client=_client(request),
+            body.source_url, logged_in=user is not None, client=_client(request, user),
             user=user.id if user else None, token=user.github_token if user else None,
         )
     except errors.AnalysisError as error:
@@ -130,14 +133,15 @@ async def create_analysis(
         }
     },
 )
-async def upload_analysis(request: Request, service: Service) -> AnalysisJobResponse:
+async def upload_analysis(request: Request, service: Service, user: User) -> AnalysisJobResponse:
     _configure(service)
+    client = _client(request, user)
     try:
-        job_id, archive = service.reserve_upload(_client(request))
+        job_id, archive = service.reserve_upload(client)
         accepted = False
         try:
             name = await receive_zip(request, archive, service.limits.upload_bytes)
-            job = await service.submit_upload(job_id, name, _client(request))
+            job = await service.submit_upload(job_id, name, client)
             accepted = True
         finally:  # 오류든 연결 끊김이든 접수하지 못하면 지운다
             if not accepted:

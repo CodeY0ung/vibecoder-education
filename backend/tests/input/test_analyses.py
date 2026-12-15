@@ -377,3 +377,21 @@ def test_bad_url_and_unknown_job(api):
     client, _ = api
     assert client.post("/api/analyses", json={"sourceUrl": "https://example.com/a/b"}).status_code == 422
     assert client.get("/api/analyses/none").status_code == 404
+
+
+def test_logged_in_users_are_limited_per_account_not_per_address(tmp_path):
+    from core.auth import CurrentUser, get_current_user
+
+    service, _ = make_service(tmp_path, limits=replace(Limits(), analyses_per_client_hour=1, analyses_total_hour=100))
+    app.dependency_overrides[get_job_service] = lambda: service
+    try:
+        with TestClient(app) as client:
+            for name in ("a", "b"):  # 같은 주소에서 서로 다른 계정은 따로 센다
+                app.dependency_overrides[get_current_user] = lambda name=name: CurrentUser(id=f"github:{name}", github_token=None)
+                assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 202
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
+            del app.dependency_overrides[get_current_user]  # 로그인하지 않은 요청은 주소로 센다
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 202
+            assert client.post("/api/analyses", json={"sourceUrl": URL}).status_code == 429
+    finally:
+        app.dependency_overrides.clear()
