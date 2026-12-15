@@ -6,6 +6,7 @@ from apps.interview.app.intro_service import IntroService
 from apps.interview.app.ports.output import Judge
 from apps.interview.dependencies import get_intro_service
 from apps.interview.domain import evaluation as rules
+from core.auth import CurrentUser, get_current_user
 from main import app
 
 WHY = {"choice": "정원 확인과 저장을 한 묶음으로 처리합니다.", "alternative": "행 잠금", "limit": "충돌하면 다시 시도해야 합니다."}
@@ -45,10 +46,12 @@ def post():
     def send(reply, body=BODY, service=None):
         judge = FakeJudge(reply)
         app.dependency_overrides[get_intro_service] = lambda: service or IntroService(judge)
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser("tester")
         try:
             return TestClient(app).post("/api/interview/intro", json=body), judge
         finally:
             app.dependency_overrides.pop(get_intro_service, None)
+            app.dependency_overrides.pop(get_current_user, None)
     return send
 
 

@@ -6,6 +6,7 @@ from apps.interview.app.intro_service import IntroService
 from apps.interview.app.ports.output import Judge
 from apps.interview.dependencies import get_intro_service
 from apps.interview.domain import evaluation as rules
+from core.auth import CurrentUser, get_current_user
 from main import app
 
 STORY = "마지막 자리에 두명 동시에 누르면 둘다 들어가짐. 트랜잭션 묶고 serializable로 바꿈. 한명만 성공함"
@@ -30,10 +31,12 @@ def post():
     def send(*replies, story=STORY, field="story", service=None):
         judge = Replies(*replies)
         app.dependency_overrides[get_intro_service] = lambda: service or IntroService(judge)
+        app.dependency_overrides[get_current_user] = lambda: CurrentUser("tester")
         try:
             return TestClient(app).post("/api/interview/polish", json={"field": field, "text": story}), judge
         finally:
             app.dependency_overrides.pop(get_intro_service, None)
+            app.dependency_overrides.pop(get_current_user, None)
     return send
 
 

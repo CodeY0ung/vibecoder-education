@@ -11,7 +11,7 @@ import { keep, zipFolder } from "@/lib/zipFolder";
 import type { MapNode } from "@/lib/types";
 
 const DEV = process.env.NODE_ENV !== "production";
-const LOGIN_REQUIRED = false;
+const LOGIN_REQUIRED = true;
 const RESULT_LIMIT = 20 * 1024 * 1024;
 
 const STEPS = [
@@ -46,7 +46,7 @@ export function Start({
   account: React.ReactNode;
 }) {
   const [keepTexts, setKeepTexts] = useState(false);
-  // 지금은 로그인 없이도 분석할 수 있다. 다시 로그인한 사람만 하게 하려면 LOGIN_REQUIRED를 true로 바꾼다
+  // 분석은 로그인한 사람만 한다. 손님은 예시 프로젝트만 본다 (2026-12-15). 다시 열려면 LOGIN_REQUIRED를 false로 바꾼다
   const canAnalyze = !!user || !LOGIN_REQUIRED;
   const [loadError, setLoadError] = useState("");
   const [mode, setMode] = useState<Mode>("github");
