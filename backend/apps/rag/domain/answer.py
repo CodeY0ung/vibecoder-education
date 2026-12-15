@@ -82,9 +82,13 @@ def check_size(question: str, sources: Sequence[Source]) -> None:
 
 
 def reply(raw: dict[str, Any], path: Sequence[str], sources: Sequence[Source], allow_guess: bool) -> Reply:
-    """근거 줄이 보낸 코드 안에 있는 설명만 답변으로 쓴다. 하나도 없으면 답하지 않거나, 허락받았을 때만 추정한다."""
-    grounded: list[Step] = []
-    loose: list[Step] = []
+    """근거 줄이 보낸 코드 안에 있는 설명만 답변으로 쓴다. 하나도 없으면 답하지 않거나, 허락받았을 때만 추정한다.
+
+    추정을 허락받은 답은 근거 줄이 있어도 통째로 추정(guess)이다. 모델이 파일 전체를 근거로
+    붙여 범위 검사를 통과하는 일이 있어, 확인된 답(answered)으로 내보내면 추정 표시가 빠진다.
+    """
+    steps: list[Step] = []
+    grounded = 0
     for item in raw["steps"][:MAX_STEPS]:
         say = item["say"].strip()
         if not say:
@@ -92,18 +96,19 @@ def reply(raw: dict[str, Any], path: Sequence[str], sources: Sequence[Source], a
         index = item["source"]
         source = sources[index] if 0 <= index < len(sources) else None
         if source and source.start_line <= item["from"] <= item["to"] <= source.end_line:
-            grounded.append(Step(
+            grounded += 1
+            steps.append(Step(
                 say, tuple(path), (item["from"], item["to"]) if index == 0 else None,
                 (Evidence(source.path, item["from"], item["to"]),),
             ))
-        else:
-            loose.append(Step(say, tuple(path)))
+        elif allow_guess:
+            steps.append(Step(say, tuple(path)))
     title = raw["title"].strip() or "답변"
     your_turn = raw["yourTurn"].strip() or None
+    if allow_guess and steps:
+        return Reply("guess", Answer(title, tuple(steps), your_turn))
     if grounded:
-        return Reply("answered", Answer(title, tuple(grounded), your_turn))
-    if allow_guess and loose:
-        return Reply("guess", Answer(title, tuple(loose), your_turn))
+        return Reply("answered", Answer(title, tuple(steps), your_turn))
     return Reply("noEvidence")
 
 

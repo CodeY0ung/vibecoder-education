@@ -79,6 +79,18 @@ def test_no_evidence_unless_a_guess_is_allowed():
     assert all("evidence" not in step and "lines" not in step for step in data["answer"]["steps"])
 
 
+def test_an_allowed_guess_is_marked_as_a_guess_even_when_some_lines_are_cited():
+    # 모델이 추정 답에 파일 전체를 근거로 붙여도, 추정을 허락한 답은 추정으로 표시한다
+    response, _ = post({"title": "고른 이유", "steps": STEPS, "yourTurn": ""}, {**BODY, "allowGuess": True})
+    data = response.json()
+    assert data["status"] == "guess"
+    steps = data["answer"]["steps"]
+    assert [step["say"] for step in steps] == [step["say"] for step in STEPS]  # 모델이 쓴 순서 그대로
+    assert steps[0]["lines"] == [11, 12]
+    assert steps[0]["evidence"] == [{"path": "app/join.py", "startLine": 11, "endLine": 12}]
+    assert "evidence" not in steps[3] and "lines" not in steps[3]
+
+
 def test_without_code_the_model_is_not_called():
     response, answerer = post({"title": "", "steps": [], "yourTurn": ""}, {**BODY, "sources": []})
     assert response.json()["status"] == "noEvidence" and answerer.calls == []
