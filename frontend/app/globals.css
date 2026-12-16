@@ -769,3 +769,40 @@ dialog.consent .hint { display: block; margin-top: .8rem; }
 .admin .notes-box li small { color: var(--muted); }
 .admin .notes-box form { justify-content: flex-start; }
 .admin .notes-box .field { flex: 1; max-width: 32rem; padding: .35rem .6rem; }
+
+/* 누르는 느낌: Motion의 "살짝 눌렸다 튕기기"를 CSS로 낸다. scale 속성이라 각 버튼의 transform과 겹치지 않는다 */
+:root { --bounce: cubic-bezier(.34, 1.56, .64, 1); }
+button, a.primary {
+  transition: scale .35s var(--bounce), transform .2s, background-color .2s, color .2s, border-color .2s, box-shadow .2s, opacity .2s;
+}
+button:not(:disabled):active, a.primary:active { scale: .95; transition-duration: .08s; }
+.primary:not(:disabled):hover, .modes button:hover, .theme-set > button:hover { scale: 1.03; }
+button:disabled { cursor: not-allowed; }
+/* 메뉴와 확인 상자는 튀어나오듯 연다 */
+.user-pop { transform-origin: top right; animation: pop .22s var(--bounce); }
+@keyframes pop { from { opacity: 0; scale: .92; } }
+
+/* 안쪽 화면 모션: 나타날 때 살짝 떠오르고, 카드 버튼은 누르면 바닥까지 눌린다. translate·scale 속성만 써서 기존 transform과 겹치지 않는다 */
+:root { --settle: cubic-bezier(.22, 1, .36, 1); }
+@keyframes rise { from { opacity: 0; translate: 0 10px; } }
+@keyframes pop-in { from { opacity: 0; scale: .9; } }
+@keyframes slide-in { from { translate: 100% 0; } }
+@keyframes fade { from { opacity: 0; } }
+/* 목록은 위에서부터 차례로 나타난다 */
+:is(.flow-chain, .layer-chain, .todo, .notes, .questions ul) > li { animation: rise .45s var(--settle) both; }
+:is(.flow-chain, .layer-chain, .todo, .notes, .questions ul) > li:nth-child(2) { animation-delay: 50ms; }
+:is(.flow-chain, .layer-chain, .todo, .notes, .questions ul) > li:nth-child(3) { animation-delay: 100ms; }
+:is(.flow-chain, .layer-chain, .todo, .notes, .questions ul) > li:nth-child(4) { animation-delay: 150ms; }
+:is(.flow-chain, .layer-chain, .todo, .notes, .questions ul) > li:nth-child(5) { animation-delay: 200ms; }
+:is(.flow-chain, .layer-chain, .todo, .notes, .questions ul) > li:nth-child(n + 6) { animation-delay: 250ms; }
+/* 지도 블록은 튀어나오듯, 화면 덩어리는 떠오르듯 */
+.block { animation: pop-in .4s var(--bounce) both; transition: transform .2s var(--settle), box-shadow .2s, scale .35s var(--bounce), background-color .2s; }
+:is(.code-view, .io, .explain, .decision, .interviewer, .feedback, .lanes ol, .a-message, .asked, .your-turn, .layer-links) { animation: rise .4s var(--settle) both; }
+.notes p, .answer { animation: fade .25s ease-out both; }
+.assistant { animation: slide-in .35s var(--settle); }
+/* 그림자가 있는 카드 버튼은 누르면 그림자만큼 내려가 바닥에 닿는다 */
+.flow-chain button:not(:disabled):active { transform: translateY(5px); box-shadow: 0 0 0 var(--ink); scale: 1; }
+.block:not(:disabled):active { transform: translate(-50%, calc(-50% + 6px)); box-shadow: 0 0 0 var(--ink); scale: 1; }
+/* 고르는 버튼과 코드 줄은 색이 부드럽게 바뀐다 */
+.line { transition: background-color .15s, border-color .15s; }
+.overview-tabs button[aria-selected="true"], :is(.leg, .lane-step) button[aria-current] { animation: pop-in .3s var(--bounce); }

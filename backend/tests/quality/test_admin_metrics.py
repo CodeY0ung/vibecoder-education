@@ -18,7 +18,6 @@ def client(monkeypatch):
     with TestClient(app) as test_client:
         yield test_client
     get_settings.cache_clear()
-    auth._sessions.clear()
 
 
 def login(client, user_id):
@@ -98,9 +97,8 @@ def test_summary_requires_admin(client):
 
 def test_admin_must_log_in_again_after_a_long_session(client):
     session_id = auth.open_session("github:1", "이름", "github", None)
-    session = auth._sessions[session_id]
     old = time.time() - auth.ADMIN_SESSION_SECONDS - 60 + auth.SESSION_SECONDS
-    auth._sessions[session_id] = auth.Session(session.user_id, session.name, session.provider, None, old)
+    auth.store().save_session(session_id, "github:1", "github", old)  # 로그인한 지 오래된 세션
     client.cookies.set(auth.SESSION_COOKIE, session_id)
     assert client.get("/api/me").status_code == 200
     assert client.get("/api/admin/summary").status_code == 401

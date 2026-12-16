@@ -26,7 +26,7 @@ export function saveProject(result: Result, user: string | null = null): boolean
   const meta: SavedMeta = { ...result.meta, owner };
   const analysis = {
     id: meta.id, createdAt: meta.createdAt,
-    source: { type: meta.type, name: meta.name, private: meta.private },
+    source: { type: meta.type, name: meta.name, url: meta.url ?? null, private: meta.private, commit: meta.commit ?? null },
     map: result.map, interview: result.interview,
   };
   const key = itemKey(meta.id);

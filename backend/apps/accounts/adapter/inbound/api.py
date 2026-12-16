@@ -1,4 +1,6 @@
+import secrets
 from typing import Annotated
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
@@ -71,6 +73,10 @@ async def callback(
     session_id = auth.open_session(profile.user_id, profile.name, profile.provider, profile.token, profile.repo_access)
     response = _home()
     response.delete_cookie(STATE_COOKIE, path="/")
+    if profile.install_url:  # 저장소를 고른 뒤 GitHub이 같은 콜백으로 다시 보낸다
+        state = secrets.token_urlsafe(24)
+        response = RedirectResponse(f"{profile.install_url}?{urlencode({'state': state})}", status_code=303)
+        _cookie(response, STATE_COOKIE, state, _STATE_SECONDS)
     _cookie(response, auth.SESSION_COOKIE, session_id, auth.SESSION_SECONDS)
     return response
 

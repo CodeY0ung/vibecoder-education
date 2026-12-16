@@ -29,7 +29,7 @@ function isNode(v: unknown, depth: number): v is MapNode {
 
 /** 브라우저에 저장할 때 쓰는 분석 정보. 개발용 파일처럼 id가 없으면 저장하지 않는다 */
 // owner: 로그인한 채 저장한 비공개 프로젝트의 사용자 id. 그 세션이 끝나면 지운다
-export type SavedMeta = { id: string; name: string; createdAt: string; private: boolean; type: "github" | "zip"; owner?: string };
+export type SavedMeta = { id: string; name: string; createdAt: string; private: boolean; type: "github" | "zip"; url?: string | null; commit?: string | null; owner?: string };
 
 /** shareable: 공개 저장소라서, 사용자가 동의했다면 질문과 답변을 보관해도 되는지 */
 export type Result = { map: MapNode; interview: InterviewItem[]; shareable: boolean; meta: SavedMeta | null };
@@ -49,7 +49,8 @@ export function parseMap(data: unknown): Result {
   // 출처를 모르면 비공개로 다뤄 로그아웃할 때 지운다
   const meta: SavedMeta | null = typeof data.id === "string" && typeof data.createdAt === "string"
     ? { id: data.id, createdAt: data.createdAt, name: typeof source.name === "string" ? source.name : "이름 없는 프로젝트",
-        private: source.private !== false, type: source.type === "github" ? "github" : "zip" }
+        private: source.private !== false, type: source.type === "github" ? "github" : "zip",
+        url: typeof source.url === "string" ? source.url : null, commit: typeof source.commit === "string" ? source.commit : null }
     : null;
   return { map: data.map, interview, shareable, meta };
 }

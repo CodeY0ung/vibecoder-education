@@ -52,12 +52,10 @@ def site(tmp_path):
     service, _ = make_service(tmp_path, source=PrivateSource())
     app.dependency_overrides[get_login_service] = lambda: LoginService(provider)
     app.dependency_overrides[get_job_service] = lambda: service
-    auth._sessions.clear()
     try:
         yield provider, service
     finally:
         app.dependency_overrides.clear()
-        auth._sessions.clear()
 
 
 def log_in(client, code="good", repo=False):
@@ -81,8 +79,11 @@ def test_login_sets_a_session_and_me_never_shows_the_token(site):
                                  "admin": False}
         assert TOKEN not in me.text and TOKEN not in repr(auth.read_session(client.cookies[auth.SESSION_COOKIE]))
 
+        session_id = client.cookies[auth.SESSION_COOKIE]
+        assert auth.store().read_github_token("github:1") == TOKEN  # DB에는 암호화해 두고 꺼낼 때 푼다
         assert client.post("/api/auth/logout").status_code == 204
-        assert client.get("/api/me").status_code == 401 and auth._sessions == {}
+        assert client.get("/api/me").status_code == 401 and auth.read_session(session_id) is None
+        assert auth.store().read_github_token("github:1") is None  # 살아 있는 세션이 없으면 토큰도 지운다
 
 
 def test_private_repository_access_is_asked_only_when_connecting(site):
@@ -91,9 +92,10 @@ def test_private_repository_access_is_asked_only_when_connecting(site):
         log_in(client)
         assert provider.asked_repo == [False] and client.get("/api/me").json()["githubRepoAccess"] is False
         # 비공개 저장소 연결: 로그인한 상태에서 repo=1로 다시 로그인하면 권한이 생긴다
+        first = client.cookies[auth.SESSION_COOKIE]
         log_in(client, repo=True)
         assert provider.asked_repo == [False, True] and client.get("/api/me").json()["githubRepoAccess"] is True
-        assert len(auth._sessions) == 1
+        assert auth.read_session(first) is None  # 다시 로그인하면 이전 세션은 닫는다
 
 
 @pytest.mark.parametrize("query", ["code=good&state=wrong", "state=x", "code=bad&state={state}"])
@@ -126,8 +128,8 @@ def test_leaving_removes_every_session_of_the_user(site):
 
 def test_expired_session_is_logged_out(site):
     session_id = auth.open_session("github:1", "영", "github", TOKEN)
-    auth._sessions[session_id] = auth.Session("github:1", "영", "github", TOKEN, time.time() - 1)
-    assert auth.read_session(session_id) is None and auth._sessions == {}
+    auth.store().save_session(session_id, "github:1", "github", time.time() - 1)
+    assert auth.read_session(session_id) is None
 
 
 # GitHub와 주고받기
@@ -284,3 +286,26 @@ def test_public_job_stays_open_to_anyone_with_the_id(site):
         job_id = member.post("/api/analyses", json={"sourceUrl": "https://github.com/owner/repo"}).json()["id"]
         assert member.get(f"/api/analyses/{job_id}").status_code == 200
         assert anonymous.get(f"/api/analyses/{job_id}").status_code == 200
+
+
+def test_github_app_reads_only_installed_repositories():
+    installs = {"total_count": 0}
+
+    def handler(request):
+        if request.url.host == "github.com":
+            # OAuth App의 키로는 App이 준 code를 바꿀 수 없다
+            ok = b"client_id=app-id" in request.content
+            return httpx.Response(200, json={"access_token": TOKEN} if ok else {"error": "bad_verification_code"})
+        if request.url.path == "/user/installations":
+            return httpx.Response(200, json=installs)
+        return httpx.Response(200, json={"id": 7, "login": "young"})
+
+    oauth = GitHubOAuth("id", "secret", "cb", httpx.MockTransport(handler), app=("vibeon-read", "app-id", "app-secret"))
+    query = parse_qs(urlparse(oauth.authorize_url("s1", repo=True)).query)
+    assert query["client_id"] == ["app-id"] and query["state"] == ["s1"]
+    # 아직 설치하지 않았으면 저장소를 고르는 화면으로 보낸다
+    first = asyncio.run(oauth.profile("c1"))
+    assert first.repo_access is False and first.install_url == "https://github.com/apps/vibeon-read/installations/new"
+    installs["total_count"] = 1
+    second = asyncio.run(oauth.profile("c2"))
+    assert second.repo_access is True and second.install_url is None
