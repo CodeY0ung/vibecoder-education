@@ -37,7 +37,7 @@ const escape = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 /** 서버가 만든 핵심을 화면의 핵심으로. 낱말이 없으면 단어 판정에서 아무것도 맞지 않는다 */
 function toPoint(p: MadePoint): Point {
   const words = p.keywords.filter(Boolean).map(escape);
-  return { label: p.label, why: p.why, follow: p.follow, match: new RegExp(words.length ? words.join("|") : "$^") };
+  return { label: p.label, why: p.why, follow: p.follow, match: new RegExp(words.length ? words.join("|") : "(?!)") };
 }
 
 function stored(): Record<string, MadePoint[]> {
@@ -97,7 +97,7 @@ export function steps(text: string): string[] {
 /** 핵심을 만들지 못했을 때: 납득되는 답변의 문장을 핵심으로 쓴다. 저장하지 않아 다음에 다시 만든다 */
 function fallback(q: Question): Point[] {
   return steps(q.strong).slice(0, 3).map((line) => ({
-    label: line, why: "", follow: q.followUp ?? "그 부분을 조금 더 자세히 설명해 주세요.", match: /$^/,
+    label: line, why: "", follow: q.followUp ?? "그 부분을 조금 더 자세히 설명해 주세요.", match: /(?!)/,
   }));
 }
 

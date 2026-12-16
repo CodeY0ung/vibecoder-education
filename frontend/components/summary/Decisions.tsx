@@ -3,19 +3,21 @@
 import { useState } from "react";
 import type { MapNode } from "@/lib/types";
 import { Alternatives } from "./Alternatives";
+import { chosenLine, end, firstSentence, isSentence, otherLine } from "./why";
 
 type Found = { node: MapNode; path: string[] };
 
-const end = (s: string) => (/[.!?。]$/.test(s.trim()) ? s.trim() : `${s.trim()}.`);
 const muted = { color: "var(--muted)", fontSize: ".85rem" } as const;
 
 /** 세 답을 한 번에 말하는 예시. AI를 부르지 않고 분석 결과를 이어 붙인다 */
 export function spoken(node: MapNode): string {
   const why = node.why!;
+  const named = !isSentence(why.choice);
   return [
-    `${node.name}에서는 ${why.choice} 방식을 썼습니다.`,
-    node.pitch?.trim() ? end(node.pitch) : "",
-    end(`다른 방법으로는 ${why.alternative}도 있었습니다`),
+    `${node.name}에서는 ${chosenLine(why.choice)}`,
+    // 짧은 이름일 때만 소개의 첫 문장으로 이유를 채운다
+    named && node.pitch?.trim() ? end(firstSentence(node.pitch)) : "",
+    otherLine(why.alternative),
     `다만 ${end(why.limit)}`,
   ].filter(Boolean).join(" ");
 }
@@ -68,13 +70,15 @@ export function Decisions({ decisions, go, ask }: { decisions: Found[]; go: (pat
       {decisions.map(({ node, path }) => {
         const why = node.why!;
         const answers = [
-          <><b>{why.choice}</b> 방식을 썼습니다.{node.pitch?.trim() ? ` ${end(node.pitch)}` : ""}</>,
+          isSentence(why.choice)
+            ? <>{end(why.choice)}</>
+            : <><b>{why.choice}</b> 방식을 썼습니다.{node.pitch?.trim() ? ` ${end(firstSentence(node.pitch))}` : ""}</>,
           <Alternatives key="alt" node={node} />,
           why.limit,
         ];
         return (
           <article key={node.id} className="decision" style={{ background: "var(--paper)", borderRadius: 12, padding: "1.1rem 1.3rem", marginBottom: "1rem" }}>
-            <h3>{node.name} · {why.choice}</h3>
+            <h3>{isSentence(why.choice) ? node.name : `${node.name} · ${why.choice}`}</h3>
             <p style={{ ...muted, margin: ".2rem 0 .8rem" }}>이 기능이 하는 일: {node.summary}</p>
             <dl style={{ display: "grid", gridTemplateColumns: "minmax(8rem, 10rem) 1fr", gap: ".6rem 1rem", marginTop: 0 }}>
               {ASKS.map((a, i) => (
