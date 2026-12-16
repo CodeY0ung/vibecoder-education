@@ -307,14 +307,14 @@ export function App() {
 
       {canInterview && (interviewed || interviewing) && (
         <div hidden={!interviewing}>
-          <Interview active={interviewing} go={go} real={example ? null : interview} sourcesFor={sourcesFor} store={store && consent.keepText} />
+          <Interview active={interviewing} go={go} real={example ? null : interview} sourcesFor={sourcesFor} store={store && consent.keepText} known={known} onToggle={toggle} />
         </div>
       )}
 
       {interviewing ? null : view === "notes" ? (
         <Notebook go={go} canPractice={canInterview} />
       ) : view === "summary" ? (
-        <Summary known={known} go={go} canInterview={canInterview} />
+        <Summary known={known} onToggle={toggle} go={go} canInterview={canInterview} interview={example ? null : interview} />
       ) : view === "erd" || view === "flow" ? (
         <div className="layout single">
           <main>

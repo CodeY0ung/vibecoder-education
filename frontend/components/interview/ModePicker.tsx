@@ -15,6 +15,7 @@ export function ModePicker({
   real,
   locked,
   begin,
+  preparing = false,
   only,
   everything,
 }: {
@@ -28,6 +29,8 @@ export function ModePicker({
   /** 내 프로젝트인데 로그인하지 않았으면 시작 대신 로그인 안내를 보인다 */
   locked: boolean;
   begin: () => void;
+  /** 채점 기준이 없는 질문의 핵심을 만드는 중 */
+  preparing?: boolean;
   /** 오답노트 질문만 연습할 때 그 질문 수. 0이면 전체에서 고른다 */
   only: number;
   everything: () => void;
@@ -102,10 +105,11 @@ export function ModePicker({
                 <button key={n} aria-pressed={count === n} onClick={() => setCount(n)}>{n}개</button>
               ))}
             </div>
+            <small style={{ color: "var(--muted)", fontSize: ".82rem" }}>면접 질문 목록에서 지난번에 안 나온 질문부터 골라요</small>
           </>
         )}
         <span style={{ flex: 1 }} />
-        <button className="primary iv-go" onClick={begin}>면접 시작 →</button>
+        <button className="primary iv-go" onClick={begin} disabled={preparing}>{preparing ? "질문 준비 중…" : "면접 시작 →"}</button>
       </div>
       )}
 

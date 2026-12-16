@@ -113,3 +113,16 @@ export type Comparison = {
 };
 
 export type CompareResponse = { comparisons: Comparison[] };
+
+/** POST /api/interview/points: 채점 기준이 없는 질문의 핵심 만들기 */
+export type PointsRequest = {
+  question: string;
+  strong: string;
+  weak?: string;
+  followUp?: string;
+  sources?: Source[];
+};
+
+export type MadePoint = { label: string; why: string; follow: string; keywords: string[] };
+
+export type PointsResponse = { points: MadePoint[] };
