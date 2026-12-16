@@ -13,3 +13,17 @@ def test_code_guard_catches_every_negative_answer_and_no_positive_one():
     """모델이 모두 used라고 해도, 코드가 안 했다는 답변을 걸러 내는지."""
     for case in cases():
         assert negated(case.answer, case.label) == (case.kind == "negation"), case.answer
+
+
+def test_spoken_set_is_long_and_the_code_guard_only_catches_never():
+    """말하듯 한 묶음(지어낸 문장). 코드 거르기는 '해 본 적이 없다'만 잡고, 했다는 답변은 건드리지 않는다."""
+    from tests.interview.judge_eval.spoken import spoken_cases
+
+    made = spoken_cases()
+    assert len(made) == 150
+    for case in made:
+        if case.kind in ("spoken", "hedged"):
+            assert not negated(case.answer, case.label), case.answer
+        if case.kind == "never":
+            assert negated(case.answer, case.label), case.answer
+    assert all(case.answer.endswith("같습니다.") or "같습니다." in case.answer for case in made if case.kind == "hedged")
