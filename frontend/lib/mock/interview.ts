@@ -170,7 +170,7 @@ export function realItems(interview: InterviewItem[]): Item[] {
     const points = item.points.map((p) => {
       const words = p.keywords.filter(Boolean).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
       // 서버 판정이 실패했을 때 쓰는 단어 판정. 단어가 없으면 아무것도 맞지 않는다
-      return { label: p.label, why: p.why, follow: p.follow, match: new RegExp(words.length ? words.join("|") : "$^") };
+      return { label: p.label, why: p.why, follow: p.follow, match: new RegExp(words.length ? words.join("|") : "(?!)") };
     });
     return [{ q, path: item.path, where: found.node.name, points }];
   });
