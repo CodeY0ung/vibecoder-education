@@ -78,3 +78,13 @@ def test_missing_folder_says_where_to_put_data(tmp_path):
         assert "AI Hub" in str(stop)
     else:
         raise AssertionError("폴더가 없으면 멈춰야 한다")
+
+
+def test_habits_counts_without_printing_answers(tmp_path):
+    from tests.interview.aihub import habits
+
+    texts = ["음 저는 그걸 안 했습니다.", "그러니까 아마 될 것 같습니다."]
+    assert habits.per100([" " + t + " " for t in texts], " 음 ") == 50.0
+    assert habits.per100(texts, "것 같습니다") == 50.0
+    assert habits.restates("로그인 토큰 만료는 어떻게 하나요?", "로그인 토큰 만료는 삼십 분입니다.")
+    assert not habits.restates("로그인 토큰 만료는 어떻게 하나요?", "세션을 썼습니다.")
