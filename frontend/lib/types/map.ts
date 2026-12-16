@@ -35,7 +35,8 @@ export type MapNode = {
   summary: string;
   /** 면접에서 그대로 말할 수 있는 설명 */
   pitch: string;
-  why?: { choice: string; alternative: string; limit: string };
+  /** name: 고른 방법의 짧은 이름(20자 이하). 이 칸이 생기기 전 결과에는 없다. choice: 이렇게 만들면 좋은 점 1~2문장 */
+  why?: { name?: string; choice: string; alternative: string; limit: string };
   /** 부모 지도 위의 위치 (0~100), 없으면 자동 배치 */
   pos?: { x: number; y: number };
   children?: MapNode[];
