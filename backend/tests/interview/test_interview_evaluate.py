@@ -132,3 +132,11 @@ def test_too_many_requests_get_429(post):
     service._rate = rules.RateLimit(limit=1)
     assert post(judged(), service=service)[0].status_code == 200
     assert post(judged(), service=service)[0].status_code == 429
+
+
+def test_judge_prompt_reads_spoken_answers():
+    """AI Hub 실제 답변 말버릇 통계(맥 안에서만 셈)로 만든 규칙: 추임새 무시, '것 같습니다'는 낮추지 않음, 하려다 못 한 일은 notUsed."""
+    from apps.interview.app.evaluate_service import SYSTEM
+
+    assert "추임새" in SYSTEM and "말버릇" in SYSTEM
+    assert "하려고 했는데" in SYSTEM and "일반론" in SYSTEM
