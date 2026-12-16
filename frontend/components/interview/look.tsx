@@ -65,6 +65,19 @@ export const CSS = `
 .iv-prep-tip p { margin: .25rem 0 0; animation: iv-fade .4s; }
 @keyframes iv-spin { to { transform: rotate(360deg); } }
 @keyframes iv-fade { from { opacity: 0; } to { opacity: 1; } }
+.iv-setup { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); width: min(92%, 30rem); background: rgb(17 17 22 / .95); border: 1px solid var(--mark); border-radius: 14px; padding: 1.2rem 1.4rem; color: #eee; display: grid; gap: .6rem; z-index: 3; }
+.iv-setup h2 { font-size: 1.1rem; text-align: center; margin: 0; }
+.iv-setup > p { color: #aaa; font-size: .85rem; text-align: center; margin: 0 0 .3rem; }
+.iv-setup-row { display: flex; align-items: center; justify-content: space-between; gap: .8rem; border: 1px solid #3a3a42; border-radius: 10px; padding: .65rem .8rem; }
+.iv-setup-row[data-on="false"] { border-color: var(--mark); }
+.iv-setup-row small { display: block; color: #999; font-size: .78rem; margin-top: .15rem; }
+.iv-setup-row .iv-btn { white-space: nowrap; display: inline-flex; gap: .3rem; align-items: center; }
+.iv-setup-ok { color: #4ade80; font-weight: 700; font-size: .85rem; white-space: nowrap; }
+.iv-setup-ok::before { content: "✓ "; }
+.iv-setup-err { color: #fca5a5; font-size: .82rem; margin: 0; }
+.iv-setup-foot { display: flex; justify-content: space-between; align-items: center; gap: .8rem; margin-top: .3rem; }
+.iv-setup-foot small { color: #888; font-size: .78rem; }
+.iv-mic-hint { font-size: .85rem; color: var(--muted); background: var(--mark-soft); border-left: 3px solid var(--mark); border-radius: 0 8px 8px 0; padding: .45rem .7rem; margin: 0 0 .4rem; }
 @keyframes iv-bar { 0%, 100% { height: 18%; } 50% { height: var(--h, 80%); } }
 .iv-cap { position: absolute; left: 50%; transform: translateX(-50%); bottom: 1.4rem; width: min(86%, 52rem); background: rgb(0 0 0 / .7); border-radius: 12px; padding: .8rem 1.2rem; text-align: center; font-size: clamp(1rem, 1.8vw, 1.25rem); line-height: 1.5; color: #fff; }
 .iv-cap small { display: block; font-size: .75rem; color: var(--mark); font-weight: 700; margin-bottom: .2rem; }

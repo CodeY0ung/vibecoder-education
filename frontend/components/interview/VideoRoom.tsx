@@ -13,7 +13,13 @@ const clock = (s: number) => Math.floor(s / 60) + ":" + String(s % 60).padStart(
 
 export type RoomProps = {
   active: boolean;
-  phase: "answer" | "feedback";
+  phase: "setup" | "answer" | "feedback";
+  /** 사용자가 마이크를 켜 두었는지(질문이 바뀌어도 유지) */
+  micOn: boolean;
+  /** 화상 면접 시작 안내: 마이크 권한을 받았는지 */
+  micReady: boolean;
+  enableMic: () => void;
+  startFirst: () => void;
   index: number;
   count: number;
   item: Item;
@@ -96,6 +102,14 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
     if (!p.active) stopCamera();
   }, [p.active]);
   useEffect(() => stopCamera, []);
+
+  // 시작 안내에서 마이크와 카메라를 모두 켜면 바로 첫 질문으로 간다
+  useEffect(() => {
+    if (p.phase !== "setup" || !p.micReady || !camera) return;
+    const t = setTimeout(p.startFirst, 800);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.phase, p.micReady, camera]);
 
   const live = useCoach({ active: p.active, listening: p.listening, draft: p.draft, index: p.index, log: p.coach, video, camera });
   const [now, setNow] = useState(() => Date.now());
@@ -182,6 +196,27 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
           )}
         </aside>}
 
+        {p.phase === "setup" && (
+          <div className="iv-setup" role="dialog" aria-label="시작 안내">
+            <h2>면접을 시작하기 전에 켜 주세요</h2>
+            <p>켜 두면 면접이 끝날 때까지 다음 질문에서도 계속 켜져 있어요.</p>
+            <div className="iv-setup-row" data-on={p.micReady}>
+              <div><b>마이크를 켜 주세요</b><small>말로 답하고, 말 빠르기와 목소리를 재요. 켠 뒤 1초쯤 조용히 있다가 답하세요.</small></div>
+              {p.micReady ? <span className="iv-setup-ok">켜짐</span> : <button className="iv-btn" data-kind="go" onClick={p.enableMic}><Icon name="mic" size={16} /> 마이크 켜기</button>}
+            </div>
+            <div className="iv-setup-row" data-on={camera}>
+              <div><b>카메라를 켜 주세요</b><small>자세와 시선을 봐요. 영상은 저장하지 않아요.</small></div>
+              {camera ? <span className="iv-setup-ok">켜짐</span> : <button className="iv-btn" data-kind="go" onClick={toggleCamera}><Icon name="camera" size={16} /> 카메라 켜기</button>}
+            </div>
+            {camError && <p className="iv-setup-err">{camError}</p>}
+            {p.message && <p className="iv-setup-err">{p.message}</p>}
+            <div className="iv-setup-foot">
+              <small>{p.micReady && camera ? "곧 첫 질문으로 넘어가요" : "켜지 않고 하려면 바로 시작해도 돼요(글로 답하기, 카메라 없이)"}</small>
+              <button className="iv-btn" style={{ background: "#fff", color: "#111", fontWeight: 700 }} onClick={p.startFirst}>첫 질문 듣기</button>
+            </div>
+          </div>
+        )}
+
         {p.phase === "feedback" && p.result && (
           <div className="iv-judge">
             <Judged item={p.item} result={p.result} real={p.real} go={p.go} showSaid />
@@ -222,9 +257,10 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
       {p.message && <p className="iv-note" role="status">{p.message}</p>}
 
       <div className="iv-bar">
-        <button className="iv-ib" aria-pressed={p.listening} disabled={!asking || p.judging} onClick={p.onMic}>
+        <button className="iv-ib" aria-pressed={p.micOn} disabled={p.judging || p.phase === "setup"} onClick={p.onMic}
+          title={p.micOn ? "켜짐: 다음 질문에서도 계속 들어요. 누르면 꺼요" : "꺼짐: 누르면 켜요"}>
           <div><Icon name="mic" /></div>
-          <span>마이크</span>
+          <span>{p.micOn ? "마이크 켜짐" : "마이크 꺼짐"}</span>
         </button>
         <button className="iv-ib" aria-pressed={camera} onClick={toggleCamera}>
           <div><Icon name="camera" /></div>
@@ -243,7 +279,7 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
           <span>{p.muted ? "소리 꺼짐" : "소리"}</span>
         </button>
         <span className="iv-sep" />
-        {asking ? (
+        {p.phase === "setup" ? null : asking ? (
           <>
             <button className="iv-pb" data-kind="go" disabled={!p.draft.trim() || p.judging} onClick={() => p.submit(p.draft)}>
               {p.judging ? "확인하는 중" : "답변 마치기"}
