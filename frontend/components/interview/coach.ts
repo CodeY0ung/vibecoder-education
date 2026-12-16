@@ -8,20 +8,23 @@ const FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmar
 
 const TICK_MS = 100;
 const POSE_MS = 250;
-const SPEAKING_RMS = 0.012; // 이보다 크면 말하는 중으로 본다
+const SPEAKING_RMS = 0.012; // 이보다 크면 말하는 중으로 본다(가장 낮은 값)
+const QUIET_TICKS = 5; // 듣기 시작 후 이만큼(0.5초) 방 소음을 재서 말하는 중의 기준을 올린다
+const HINT_AFTER_MS = 10000; // 이만큼 말한 뒤부터 빠르기 안내를 띄운다
 const LONG_PAUSE_MS = 2000; // 말하다가 이만큼 멈추면 긴 멈춤 (3초면 답변이 끝난다)
 const HINT_GAP_MS = 8000; // 같은 안내를 다시 띄우기까지
 
 /**
  * 기준. AI Hub 채용면접 ICT 답변 음성 700개를 같은 방식으로 잰 분포(12-16, 맥 안에서만 잼):
  * 분당 음절 하위 10% 309, 중간 407, 상위 10% 469 → 가장 느린·빠른 10%에게만 안내한다.
- * 그 글에는 '어', '음'도 적혀 있어 브라우저 음성 인식이 추임새를 빼면 조금 낮게 나올 수 있다.
+ * 그 글에는 '어', '음'도 적혀 있지만 브라우저 음성 인식은 추임새와 영어 낱말을 줄여 적어 5~10% 낮게 나온다.
+ * 그래서 '느려요'는 하위 10%(309)보다 낮은 280으로 둔다.
  */
-export const RATE = { slow: 310, fast: 470 };
+export const RATE = { slow: 280, fast: 470 };
 export const LOUD = { quiet: 0.03, loud: 0.3 };
 // 음높이 표준편차가 이보다 작으면 단조롭다. 실제 답변은 하위 10% 3.5반음, 중간 4.6반음.
 // 브라우저 마이크는 잡음으로 값이 흔들리기 쉬워 3.5보다 낮게 잡았다
-const FLAT_SEMITONES = 2.5;
+export const FLAT_SEMITONES = 2.5;
 
 export type Level = "good" | "warn" | "bad";
 export type Hint = { id: number; kind: string; text: string; detail: string; level: Level; at: number };
@@ -127,6 +130,11 @@ export function useCoach({
     let quietSince = 0;
     let spoke = false;
     let paused = false;
+    // 인식 글자는 말보다 1~2초 늦게 들어온다. 글자가 늘 때까지 말한 시간을 모아 두었다가 그때 더한다
+    let pending = 0;
+    let seen = sample.chars;
+    const room: number[] = [];
+    let floor = SPEAKING_RMS;
     navigator.mediaDevices?.getUserMedia({ audio: true, video: false }).then((s) => {
       if (stop) return s.getTracks().forEach((t) => t.stop());
       stream = s;
@@ -142,11 +150,16 @@ export function useCoach({
         for (const v of buf) sq += v * v;
         const rms = Math.sqrt(sq / buf.length);
         const now = Date.now();
-        if (rms > SPEAKING_RMS) {
+        if (room.length < QUIET_TICKS) {
+          // 가장 조용했던 순간의 2.5배를 넘어야 말하는 중으로 본다(방 소음·숨소리를 빼려고)
+          room.push(rms);
+          floor = Math.min(0.04, Math.max(SPEAKING_RMS, Math.min(...room) * 2.5));
+        }
+        if (rms > floor) {
           spoke = true;
           quietSince = 0;
           paused = false;
-          sample.speakingMs += TICK_MS;
+          pending += TICK_MS;
           sample.rmsSum += rms;
           sample.rmsCount += 1;
           const hz = pitchOf(buf, ctx!.sampleRate);
@@ -160,12 +173,18 @@ export function useCoach({
           }
         }
         sample.chars = counted + Math.max(0, letters(text.current) - base);
+        if (sample.chars > seen) {
+          seen = sample.chars;
+          sample.speakingMs += pending;
+          pending = 0;
+        }
         const rate = rateOf(sample);
         const loud = loudOf(sample);
         setLive((l) => ({ ...l, rate, loud }));
+        if (loud !== null && sample.rmsCount > 20 && loud < LOUD.quiet) hint("quiet", "목소리가 작아요. 조금 크게 말해 보세요", "마이크와의 거리도 확인해 보세요", "warn");
+        if (sample.speakingMs < HINT_AFTER_MS) return;
         if (rate && rate > RATE.fast) hint("fast", "말이 빨라요. 조금 천천히 말해 보세요", `분당 약 ${rate}음절`, "bad");
         else if (rate && rate < RATE.slow) hint("slow", "말이 조금 느려요", `분당 약 ${rate}음절`, "warn");
-        if (loud !== null && sample.rmsCount > 20 && loud < LOUD.quiet) hint("quiet", "목소리가 작아요. 조금 크게 말해 보세요", "마이크와의 거리도 확인해 보세요", "warn");
       }, TICK_MS);
     }).catch(() => {});
     return () => {
@@ -254,6 +273,7 @@ export type Summary = {
   pauses: number;
   front: number | null; // 0~1
   fastest: number | null; // 말이 가장 빨랐던 질문 번호(1부터)
+  rates: [number, number][]; // [질문 번호(1부터), 분당 음절]
   notes: { level: Level; bold: string; text: string }[];
 };
 
@@ -284,5 +304,5 @@ export function summarize(log: CoachLog): Summary | null {
     else if (away > 0.3) notes.push({ level: "warn", bold: "시선이 화면 밖으로 자주 갔어요.", text: "답을 떠올릴 때도 카메라 쪽을 보도록 연습해 보세요." });
     else notes.push({ level: "warn", bold: "얼굴이 가장자리에 있거나 기울어진 때가 많았어요.", text: "카메라를 눈높이에 두고 가운데에 앉아 보세요." });
   }
-  return { rate, loud, spread: sp, pauses, front, fastest, notes };
+  return { rate, loud, spread: sp, pauses, front, fastest, rates: rated.map(([i, v]) => [i + 1, v]), notes };
 }
