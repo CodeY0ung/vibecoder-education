@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { isExample } from "@/lib/mock/data";
+import { isSentence } from "./why";
 import type { CompareRequest, CompareResponse, Comparison, MapNode } from "@/lib/types";
 import { useSignedIn } from "../interview/signedIn";
 
@@ -77,7 +78,8 @@ function saved(node: MapNode, alternatives: string[]): Comparison[] | null {
 
 export function Alternatives({ node }: { node: MapNode }) {
   const why = node.why!;
-  const alternatives = splitAlternatives(why.alternative);
+  // 실제 분석 결과는 다른 방법을 문장 하나로 적어서, 쉼표로 나누지 않고 통째로 하나로 본다
+  const alternatives = isSentence(why.alternative) ? [why.alternative.trim()] : splitAlternatives(why.alternative);
   const [state, setState] = useState<State>({ status: "idle" });
   const [tip, setTip] = useState<Tip | null>(null);
   // 비교는 LLM 비용이 들어 로그인한 사람만 만든다. 미리 적은 예시와 저장한 비교는 손님도 본다
@@ -182,7 +184,7 @@ export function Alternatives({ node }: { node: MapNode }) {
         >
           {item ? (
             <>
-              <b style={label}>왜 내가 고른 방법({why.choice})이 나은가</b>
+              <b style={label}>{isSentence(why.choice) ? "왜 내가 고른 방법이 나은가" : `왜 내가 고른 방법(${why.choice})이 나은가`}</b>
               {item.whyMine}
               <b style={{ ...label, marginTop: ".45rem" }}>이 방법이 더 나을 때</b>
               {item.whenBetter}

@@ -24,5 +24,7 @@ export function pick(items: Item[], count: number, recent: string[] = [], random
 /** 단어 판정: 핵심마다 답변에서 찾은 단어. 없으면 null. lib/mock/interview.ts의 judge와 같은 규칙이다 */
 export function matched(item: Item, said: string): (string | null)[] {
   const t = said.toLowerCase().replace(/\s/g, "");
+  // 빈 답("모르겠어요")은 어떤 패턴과도 맞지 않은 것으로 본다
+  if (!t) return item.points.map(() => null);
   return item.points.map((p) => t.match(p.match)?.[0] ?? null);
 }

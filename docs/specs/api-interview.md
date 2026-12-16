@@ -140,7 +140,7 @@ type CompareRequest = {
   summary: string;                     // 이 기능이 하는 일
   choice: string;                      // 고른 방법(why.choice)
   reason: string;                      // 고른 이유(pitch), 없으면 ""
-  alternatives: string[];              // 화면에서 why.alternative를 나눈 것. 1~5개, 비면 422, 6개 이상은 413
+  alternatives: string[];              // 화면에서 why.alternative를 나눈 것(문장 하나로 적혀 있으면 나누지 않고 통째로 1개). 1~5개, 비면 422, 6개 이상은 413
   limit: string;                       // why.limit
 };
 

@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { isExample } from "@/lib/mock/data";
 import type { IntroLine, IntroRequest, IntroResponse, MapNode, PolishRequest, PolishResponse } from "@/lib/types";
 import { LOGIN_NOTE, useSignedIn } from "../interview/signedIn";
+import { chosenLine, isSentence, otherLine } from "./why";
 
 const WAIT_MS = 45000;
 const ROLE_MAX = 300;
@@ -80,7 +81,9 @@ export function exampleIntro(project: MapNode, role?: Note, story?: Note): Intro
   }
   if (project.why) {
     rest.push(line(
-      `전체는 ${project.why.choice} 방식으로 만들었고, ${end(`대안으로는 ${project.why.alternative}도 있었습니다`)}`,
+      isSentence(project.why.choice)
+        ? `전체 구조를 이렇게 만든 이유는 이렇습니다. ${chosenLine(project.why.choice)} ${otherLine(project.why.alternative)}`
+        : `전체는 ${project.why.choice} 방식으로 만들었고, ${end(`대안으로는 ${project.why.alternative}도 있었습니다`)}`,
       "기술 이름만이 아니라 고른 이유와 대안을 보여 줘서 \"왜 그 기술을 썼나요\" 질문에 미리 답합니다.",
       ["프로젝트 전체 · 선택·대안"]
     ));
@@ -90,7 +93,9 @@ export function exampleIntro(project: MapNode, role?: Note, story?: Note): Intro
     rest.push(line(`${f.name} 기능은 ${end(f.summary)}`, "기능이 무슨 일을 하는지 쉬운 말로 설명해 비개발자 면접관도 따라오게 합니다.", [`${where} · 하는 일`]));
     if (f.why) {
       rest.push(line(
-        `여기서는 ${f.why.choice} 방식을 골랐고, 대안으로는 ${end(`${f.why.alternative}도 있었습니다`)}`,
+        isSentence(f.why.choice)
+          ? `${chosenLine(f.why.choice)} ${otherLine(f.why.alternative)}`
+          : `여기서는 ${f.why.choice} 방식을 골랐고, 대안으로는 ${end(`${f.why.alternative}도 있었습니다`)}`,
         "기술 선택의 이유와 대안을 함께 말해, 고민해서 골랐다는 것을 보여 줍니다.",
         [`${where} · 선택·대안`]
       ));
