@@ -30,6 +30,8 @@ export type RoomProps = {
   message: string;
   result: Result | undefined;
   missing: number;
+  /** 핵심은 모두 짚었지만 방법 없이 했다고만 말해 꼬리 질문이 있음 */
+  deeper: boolean;
   real: boolean;
   go: (path: string[]) => void;
   muted: boolean;
@@ -250,10 +252,10 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
           </>
         ) : (
           <>
-            {p.missing > 0 && !p.follow && (
+            {(p.missing > 0 || p.deeper) && !p.follow && (
               <button className="iv-pb" data-kind="go" onClick={p.followUp}>꼬리 질문에 답하기</button>
             )}
-            <button className="iv-pb" data-kind={p.missing > 0 && !p.follow ? undefined : "go"} onClick={p.next}>
+            <button className="iv-pb" data-kind={(p.missing > 0 || p.deeper) && !p.follow ? undefined : "go"} onClick={p.next}>
               {p.isLast ? "결과 보기" : "다음 질문"}
             </button>
           </>

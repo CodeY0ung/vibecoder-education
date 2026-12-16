@@ -106,10 +106,25 @@ def test_follow_up_is_dropped_unless_it_asks_about_a_missed_point(post, target):
     assert post(reply)[0].json()["followUp"] is None
 
 
-def test_no_follow_up_when_every_point_is_hit(post):
+def test_every_point_hit_can_still_ask_how(post):
+    """주인 결정(12-16): '캐시를 썼습니다'처럼 방법 없이 했다고만 하면 짚음은 그대로 두고 어떻게 했는지 꼬리 질문으로 묻는다."""
     hit = {"verdict": "used", "quote": "행 잠금", "reason": "설명함", "evidence": []}
-    reply = {"results": [hit, hit, hit], "followUpPoint": 1, "followUp": "더 물을 것"}
+    reply = {"results": [hit, hit, hit], "followUpPoint": 1, "followUp": "어떻게 잠그셨나요?"}
+    data = post(reply)[0].json()
+    assert data["followUp"] == "어떻게 잠그셨나요?"
+    assert all(r["hit"] for r in data["results"])
+
+
+def test_no_follow_up_when_every_point_is_hit_with_how(post):
+    hit = {"verdict": "used", "quote": "행 잠금", "reason": "설명함", "evidence": []}
+    reply = {"results": [hit, hit, hit], "followUpPoint": 0, "followUp": ""}
     assert post(reply)[0].json()["followUp"] is None
+
+
+def test_judge_prompt_asks_how_for_thin_answers():
+    from apps.interview.app.evaluate_service import SYSTEM
+
+    assert "방법 없이 했다고만" in SYSTEM
 
 
 @pytest.mark.parametrize("reply, status", [

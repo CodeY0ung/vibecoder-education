@@ -155,9 +155,11 @@ def evaluation(raw: dict[str, Any], points: Sequence[Point], answer: str, source
             verdict=verdict, hit=verdict == "used" and found, quote=quote if found else None,
             reason=reason, evidence=tuple(evidence),
         ))
-    # 꼬리 질문은 짚지 못한 핵심을 물을 때만 쓴다. 아니면 화면이 그 핵심의 준비된 꼬리 질문을 쓴다
+    # 꼬리 질문이 없으면 화면이 빠진 핵심의 준비된 꼬리 질문을 쓴다.
     target = raw.get("followUpPoint")
-    aimed = isinstance(target, int) and 1 <= target <= len(results) and not results[target - 1].hit
+    # 빠진 핵심이 있으면 그것을 묻는다. 모두 짚었으면 방법 없이 했다고만 말한 핵심을 더 물을 수 있다
+    all_hit = all(r.hit for r in results)
+    aimed = isinstance(target, int) and 1 <= target <= len(results) and (all_hit or not results[target - 1].hit)
     follow_up = raw["followUp"].strip() if aimed else ""
     return Evaluation(tuple(results), follow_up or None)
 

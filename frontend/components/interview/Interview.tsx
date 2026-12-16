@@ -123,13 +123,15 @@ export function Interview({
   const item = asked[Math.min(index, asked.length - 1)];
   const result = results[index];
   const missing = result ? item.points.filter((_, i) => !result.hit[i]) : [];
+  // 핵심은 모두 짚었지만 방법 없이 했다고만 말하면 판정 AI가 어떻게 했는지 묻는 꼬리 질문을 준다
+  const deeper = !!result && missing.length === 0 && !!result.next && !follow;
 
   /* 면접관이 말하는 문장 */
   const line =
     phase === "answer"
       ? (follow ?? item.q.q)
       : phase === "feedback" && result
-        ? sayAfter(missing.map((p) => p.label), !!follow, index + 1 >= count)
+        ? sayAfter(missing.map((p) => p.label), !!follow, index + 1 >= count, deeper)
         : "";
 
   // 채팅 면접은 소리 내어 읽지 않는다
@@ -158,7 +160,7 @@ export function Interview({
     if (phase === "answer" && !judging) {
       listen(follow ? "" : draft);
     } else if (phase === "feedback" && result) {
-      const step = nextStep(missing.length, !!follow, index + 1 >= count);
+      const step = nextStep(missing.length || (deeper ? 1 : 0), !!follow, index + 1 >= count);
       linger.current = setTimeout(() => {
         if (!auto.current) return;
         if (step === "follow") followUp();
@@ -399,7 +401,7 @@ export function Interview({
       return next;
     });
     const lacks = item.points.filter((_, i) => !hit[i]);
-    setLog((l) => [...l, { kind: "fb", item, result: judged, say: sayAfter(lacks.map((p) => p.label), !!follow, index + 1 >= count) }]);
+    setLog((l) => [...l, { kind: "fb", item, result: judged, say: sayAfter(lacks.map((p) => p.label), !!follow, index + 1 >= count, !lacks.length && !!reply?.followUp && !follow) }]);
     setPhase("feedback");
   }
 
@@ -471,7 +473,7 @@ export function Interview({
   else {
     const room = {
       active, phase, index, count, item, follow, line, seconds, speaking, listening, judging, paused, draft, setDraft, message, result,
-      missing: missing.length, real: !!real, go, muted, setMuted,
+      missing: missing.length, deeper, real: !!real, go, muted, setMuted,
       onMic: mic, onReplay: again, submit, followUp, next, end, isLast: index + 1 >= count,
       sample: real ? null : (text: string) => { if (voice) pause(); else stopMic(); setDraft(text); },
     };
@@ -487,8 +489,8 @@ export function Interview({
 }
 
 /** 판정 뒤 면접관이 하는 말 */
-function sayAfter(missing: string[], followed: boolean, last: boolean): string {
-  if (missing.length === 0) return "좋습니다. 핵심을 모두 짚었어요.";
+function sayAfter(missing: string[], followed: boolean, last: boolean, deeper = false): string {
+  if (missing.length === 0) return deeper ? "좋습니다. 핵심은 짚으셨어요. 어떻게 했는지 조금 더 듣고 싶어요." : "좋습니다. 핵심을 모두 짚었어요.";
   // 꼬리 질문까지 답했으면 더 묻지 않고 넘어간다
   if (followed) return "핵심 " + missing.length + "가지가 아직 빠졌습니다. " + (last ? "면접을 마칠게요." : "다음 질문으로 넘어갈게요.");
   return "핵심 " + missing.length + "가지가 빠졌습니다. " + missing[0] + " 부분을 더 듣고 싶어요.";
