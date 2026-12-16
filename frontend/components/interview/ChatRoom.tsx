@@ -100,6 +100,9 @@ export function ChatRoom(p: RoomProps & { log: Entry[]; listenable: boolean }) {
             <span>Enter 보내기 · Shift+Enter 줄바꿈</span>
           </div>
         )}
+        {p.listenable && !p.micOn && asking && p.index === 0 && !p.follow && (
+          <p className="iv-mic-hint" role="status">마이크를 켜 주세요. 켜 두면 다음 질문에서도 계속 들어요. 글로 답해도 돼요.</p>
+        )}
         {p.message && <p role="status" style={{ color: "var(--bad)", fontSize: ".85rem" }}>{p.message}</p>}
         <div className="iv-box">
           <textarea
@@ -121,7 +124,7 @@ export function ChatRoom(p: RoomProps & { log: Entry[]; listenable: boolean }) {
           {asking ? (
             <>
               {p.listenable && (
-                <button className="iv-icon" aria-pressed={p.listening} aria-label={p.listening ? "마이크 끄기" : "말로 답하기"} title={p.listening ? "마이크 끄기" : "말로 답하기"} disabled={p.judging} onClick={p.onMic}>
+                <button className="iv-icon" aria-pressed={p.micOn} aria-label={p.micOn ? "마이크 끄기" : "말로 답하기"} title={p.micOn ? "마이크 켜짐: 다음 질문에서도 계속 들어요. 누르면 꺼요" : "마이크를 켜면 말로 답할 수 있어요"} disabled={p.judging} onClick={p.onMic}>
                   <Icon name="mic" />
                 </button>
               )}

@@ -50,6 +50,8 @@ export function Start({
   // 분석은 로그인한 사람만 한다. 손님은 예시 프로젝트만 본다 (2026-12-15). 다시 열려면 LOGIN_REQUIRED를 false로 바꾼다
   const canAnalyze = !!user || !LOGIN_REQUIRED;
   const [loadError, setLoadError] = useState("");
+  // 저장한 PDF 불러오기는 면접(윤성혜) 기능이다. 읽기와 검사는 components/summary/projectPdf.ts
+  const [pdfError, setPdfError] = useState("");
   const [mode, setMode] = useState<Mode>("github");
   const [url, setUrl] = useState("");
   const [picked, setPicked] = useState<Picked | null>(null);
@@ -237,6 +239,17 @@ export function Start({
     }
   }
 
+  async function loadPdf(file: File | undefined) {
+    if (!file) return;
+    setPdfError("");
+    try {
+      const { readPdf } = await import("../summary/projectPdf");
+      onLoad(await readPdf(file));
+    } catch (e) {
+      setPdfError(e instanceof Error ? e.message : "PDF를 읽지 못했어요.");
+    }
+  }
+
   function submit(e: React.FormEvent) {
     e.preventDefault();
     if (mode === "github" && !/^(https?:\/\/)?github\.com\/[\w.-]+\/[\w.-]+\/?$/.test(url.trim())) {
@@ -402,6 +415,14 @@ export function Start({
             <button className="link tour-link" onClick={replayTour}>
               튜토리얼 보기
             </button>
+            <div className="pdf-load" style={{ marginTop: "1.2rem", border: "2px dashed var(--mark)", borderRadius: 10, padding: ".9rem 1rem", display: "grid", gap: ".35rem", justifyItems: "start" }}>
+              <label className="pick">
+                저장한 PDF 불러오기
+                <input type="file" accept=".pdf,application/pdf" onChange={(e) => { void loadPdf(e.target.files?.[0]); e.target.value = ""; }} />
+              </label>
+              <span className="hint">바이브온에서 저장한 PDF를 고르면 토큰을 쓰지 않고 바로 열려요.</span>
+              {pdfError && <p className="error" role="alert">{pdfError}</p>}
+            </div>
             {DEV && (
               <div className="row">
                 <label className="pick">

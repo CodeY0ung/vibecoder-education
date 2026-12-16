@@ -25,7 +25,7 @@ const MODE_KEY = "vibeon-interview-mode";
 const CAPTIONS_KEY = "vibeon-interview-captions";
 
 const WAIT_MS = 15000;
-type Phase = "intro" | "answer" | "feedback" | "report";
+type Phase = "intro" | "setup" | "answer" | "feedback" | "report";
 
 export function Interview({
   active,
@@ -83,6 +83,9 @@ export function Interview({
   const [results, setResults] = useState<Result[]>([]);
   const [muted, setMuted] = useState(false);
   const [listening, setListening] = useState(false);
+  // 화상 면접: 마이크 권한을 받았는지. 채팅 면접: 사용자가 마이크를 켜 두었는지(다음 질문에서도 이어서 듣는다)
+  const [micReady, setMicReady] = useState(false);
+  const [micOn, setMicOn] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [message, setMessage] = useState("");
   const [replay, setReplay] = useState(0);
@@ -131,7 +134,9 @@ export function Interview({
 
   /* 면접관이 말하는 문장 */
   const line =
-    phase === "answer"
+    phase === "setup"
+      ? "면접을 시작하기 전에 마이크와 카메라를 켜 주세요."
+      : phase === "answer"
       ? (follow ?? item.q.q)
       : phase === "feedback" && result
         ? sayAfter(missing.map((p) => p.label), !!follow, index + 1 >= count, deeper)
@@ -264,6 +269,8 @@ export function Interview({
     r.onerror = (e) => {
       if (e.error === "aborted" || e.error === "no-speech") return;
       wanted.current = false;
+      quiet.current?.cancel(); // 듣지 못하는데 조용하다고 "모르겠어요"로 내지 않게
+      setMicOn(false);
       setMessage(
         e.error === "not-allowed"
           ? "마이크 권한이 꺼져 있습니다. 주소창에서 허용하거나 글로 답하세요."
@@ -350,6 +357,32 @@ export function Interview({
     setResults([]);
     setLog([]);
     setPaused(false);
+    if (voice) {
+      // 화상 면접은 질문을 읽기 전에 마이크·카메라를 켜게 안내한다
+      setIndex(0);
+      setPhase("setup");
+      return;
+    }
+    ask(0);
+  }
+
+  /** 화상 면접 시작 안내에서 마이크 권한을 받는다. 스트림은 바로 닫고, 듣기는 질문마다 연다 */
+  async function enableMic() {
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      s.getTracks().forEach((t) => t.stop());
+      setMicReady(true);
+      setPaused(false);
+      setMessage("");
+    } catch {
+      setMessage("마이크를 켜지 못했어요. 주소창에서 마이크를 허용했는지 확인해 주세요.");
+    }
+  }
+
+  /** 안내를 마치고 첫 질문으로. 마이크 없이 시작하면 자동으로 듣지 않고 글로 답한다 */
+  function startFirst() {
+    if (phase !== "setup") return;
+    if (!micReady) setPaused(true);
     ask(0);
   }
 
@@ -435,26 +468,43 @@ export function Interview({
     setPhase("intro");
   }
 
-  /** 마이크 버튼. 화상 면접에서 끄면 저절로 진행도 멈추고, 다시 켜면 이어서 듣는다 */
+  /**
+   * 마이크 버튼. 한 번 켜면 면접이 끝날 때까지 다음 질문에서도 이어서 듣고, 끄면 꺼진 채로 둔다.
+   * 화상 면접에서 끄면 저절로 진행도 멈춘다.
+   */
   function mic() {
-    if (listening) {
-      if (voice) pause();
-      else stopMic();
+    if (voice) {
+      if (!paused && micReady) return pause();
+      setPaused(false);
+      setMicReady(true);
+      auto.current = true;
+      if (phase === "answer" && !judging) listen(draft);
       return;
     }
-    if (voice) {
-      setPaused(false);
-      auto.current = true;
-      listen(draft);
-    } else startMic(draft);
+    if (micOn) {
+      setMicOn(false);
+      stopMic();
+    } else {
+      setMicOn(true);
+      setMessage("");
+      if (phase === "answer" && !judging) startMic(draft);
+    }
   }
+
+  // 채팅 면접: 마이크를 켜 두었으면 새 질문·꼬리 질문에서 다시 듣는다
+  useEffect(() => {
+    if (!active || voice || !micOn || phase !== "answer" || judging || listening) return;
+    startMic(draft);
+    // 질문이 바뀔 때만 다시 건다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, voice, micOn, phase, index, follow]);
 
   function again() {
     stopMic();
     quiet.current?.cancel();
     hush.current();
-    setPaused(false);
-    auto.current = voice;
+    // 꺼 둔 마이크는 다시 듣기로 켜지지 않는다
+    auto.current = voice && !paused;
     setReplay((n) => n + 1);
   }
 
@@ -486,8 +536,9 @@ export function Interview({
     const room = {
       active, phase, index, count, item, follow, line, seconds, speaking, listening, judging, paused, draft, setDraft, message, result,
       missing: missing.length, deeper, real: !!real, go, muted, setMuted,
+      micOn: voice ? !paused && micReady : micOn, micReady, enableMic, startFirst,
       onMic: mic, onReplay: again, submit, followUp, next, end, isLast: index + 1 >= count,
-      sample: real ? null : (text: string) => { if (voice) pause(); else stopMic(); setDraft(text); },
+      sample: real ? null : (text: string) => { if (voice) pause(); else { setMicOn(false); stopMic(); } setDraft(text); },
     };
     body = voice ? <VideoRoom {...room} captions={captions} setCaptions={showCaptions} coach={coach.current} /> : <ChatRoom {...room} log={log} listenable={listenable} />;
   }

@@ -18,6 +18,8 @@ type Kept = Notes & { intro: IntroResponse | null };
 const drafts = new Map<string, Kept>();
 // 저장한 역할과 문제·해결은 이 브라우저에만 남긴다. 서버에는 저장하지 않는다
 const storeKey = (key: string) => `vibeon-intro-notes:${key}`;
+/** PDF 내보내기·불러오기(projectPdf.ts)도 이 키를 쓴다 */
+export const introNotesKey = (project: MapNode) => storeKey(project.id + project.name);
 function readSaved(key: string): Notes | null {
   try {
     const raw = JSON.parse(localStorage.getItem(storeKey(key)) ?? "null");

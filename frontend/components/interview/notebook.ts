@@ -3,6 +3,7 @@
 import { project } from "@/lib/mock/data";
 import type { Item } from "@/lib/mock/interview";
 import type { Result } from "./Judged";
+import type { MapNode } from "@/lib/types";
 
 export type Note = {
   id: string;
@@ -24,6 +25,8 @@ export type Note = {
 
 const PREFIX = "vibeon-notebook:";
 const keyOf = () => PREFIX + project.id + project.name;
+/** PDF 내보내기·불러오기(summary/projectPdf.ts)도 이 키를 쓴다 */
+export const notebookKey = (map: MapNode) => PREFIX + map.id + map.name;
 
 export function readNotes(): Note[] {
   try {
