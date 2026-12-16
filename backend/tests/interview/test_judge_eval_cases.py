@@ -27,3 +27,17 @@ def test_spoken_set_is_long_and_the_code_guard_only_catches_never():
         if case.kind == "never":
             assert negated(case.answer, case.label), case.answer
     assert all(case.answer.endswith("같습니다.") or "같습니다." in case.answer for case in made if case.kind == "hedged")
+
+
+def test_prompt_examples_are_not_test_answers():
+    """판정 지시문의 예시 문장이 시험 문항과 같으면 점수가 부풀려진다."""
+    import re
+
+    from apps.interview.app.evaluate_service import SYSTEM
+    from tests.interview.judge_eval.spoken import spoken_cases
+
+    examples = re.findall(r"'([^']{12,})'", SYSTEM)
+    answers = [c.answer for c in cases() + spoken_cases()]
+    assert examples
+    for example in examples:
+        assert not any(example in answer for answer in answers), example
