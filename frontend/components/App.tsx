@@ -12,6 +12,7 @@ import { Summary } from "./summary/Summary";
 import { Assistant } from "./assistant/Assistant";
 import { Interview } from "./interview/Interview";
 import { Notebook } from "./summary/Notebook";
+import { PdfExport } from "./summary/PdfExport";
 import { replayTour } from "./tour/Tour";
 import { Login, type User } from "./account/Login";
 import { UserMenu } from "./account/UserMenu";
@@ -83,6 +84,7 @@ export function App() {
   const [opened, setOpened] = useState<SavedMeta | null>(null);
   const [knownAt, setKnownAt] = useState(KEY);
   const [saveFailed, setSaveFailed] = useState(false);
+  const [pdfOpen, setPdfOpen] = useState(false);
   useEffect(() => {
     if (hash === "#/interview") setInterviewed(true);
   }, [hash]);
@@ -296,7 +298,8 @@ export function App() {
           </span>
         )}
         {/* 결과는 이 브라우저에만 남으므로, 다른 곳으로 옮길 PDF 저장을 늘 보이게 둔다 */}
-        <button type="button" className="head-pdf" onClick={() => { track("pdf_export", {}); window.print(); }}>PDF로 저장</button>
+        <button type="button" className="head-pdf" onClick={() => setPdfOpen(true)}>PDF로 저장</button>
+        <PdfExport open={pdfOpen} onClose={() => setPdfOpen(false)} interview={example ? null : interview} known={known} meta={opened} />
         {account}
       </header>
       {saveFailed && (
