@@ -47,3 +47,9 @@ def test_question_prompt_asks_for_distinct_topics_and_code_names():
     system = prompts.QUESTION_SYSTEM
     assert "다른 기능" in system and "같은 주제" in system
     assert "strong에는" in system and "원문 그대로" in system
+
+
+def test_question_prompt_sets_interviewer_tone():
+    """실제 면접 질문 통계(AI Hub ICT, 중앙값 64자, 정중한 끝맺음)에 맞춘 말투. 예시는 새로 쓴 문장이다."""
+    system = prompts.QUESTION_SYSTEM
+    assert "70자 안팎" in system and "정중하게" in system
