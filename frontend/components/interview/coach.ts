@@ -12,10 +12,16 @@ const SPEAKING_RMS = 0.012; // 이보다 크면 말하는 중으로 본다
 const LONG_PAUSE_MS = 2000; // 말하다가 이만큼 멈추면 긴 멈춤 (3초면 답변이 끝난다)
 const HINT_GAP_MS = 8000; // 같은 안내를 다시 띄우기까지
 
-/** 기준. 한국어 발표는 보통 분당 250~350음절이다 */
-export const RATE = { slow: 200, fast: 380 };
+/**
+ * 기준. AI Hub 채용면접 ICT 답변 음성 700개를 같은 방식으로 잰 분포(12-16, 맥 안에서만 잼):
+ * 분당 음절 하위 10% 309, 중간 407, 상위 10% 469 → 가장 느린·빠른 10%에게만 안내한다.
+ * 그 글에는 '어', '음'도 적혀 있어 브라우저 음성 인식이 추임새를 빼면 조금 낮게 나올 수 있다.
+ */
+export const RATE = { slow: 310, fast: 470 };
 export const LOUD = { quiet: 0.03, loud: 0.3 };
-const FLAT_SEMITONES = 1.5; // 음높이 표준편차가 이보다 작으면 단조롭다
+// 음높이 표준편차가 이보다 작으면 단조롭다. 실제 답변은 하위 10% 3.5반음, 중간 4.6반음.
+// 브라우저 마이크는 잡음으로 값이 흔들리기 쉬워 3.5보다 낮게 잡았다
+const FLAT_SEMITONES = 2.5;
 
 export type Level = "good" | "warn" | "bad";
 export type Hint = { id: number; kind: string; text: string; detail: string; level: Level; at: number };

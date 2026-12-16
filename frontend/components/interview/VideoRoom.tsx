@@ -104,7 +104,7 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
     return () => clearInterval(t);
   }, []);
   // 막대: 말 빠르기는 분당 0~500음절, 크기는 0~0.4, 화면 위치는 가운데(0.5)에서 벗어난 정도
-  const RATE_MAX = 500;
+  const RATE_MAX = 600;
   const asking = p.phase === "answer";
   const state = p.judging
     ? { text: "답변을 확인하는 중", hint: "15초 안에 끝나요" }
