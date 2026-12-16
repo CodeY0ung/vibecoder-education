@@ -14,6 +14,7 @@ BODIES = {
     "intro": {"project": PART, "features": [PART]},
     "polish": {"field": "role", "text": "백엔드를 맡았습니다."},
     "compare": {"name": "n", "summary": "s", "choice": "c", "alternatives": ["d"], "limit": "l"},
+    "points": {"question": "q", "strong": "s"},
 }
 
 

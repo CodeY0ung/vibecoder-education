@@ -7,6 +7,7 @@ import { Judged, type Result } from "./Judged";
 import { Icon, Wave } from "./look";
 import { LEVEL_NAMES } from "./levels";
 import { QUIET_MS } from "./voice";
+import { LOUD, RATE, useCoach, type CoachLog } from "./coach";
 
 const clock = (s: number) => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 
@@ -45,7 +46,22 @@ export type RoomProps = {
   sample: ((text: string) => void) | null;
 };
 
-export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: boolean) => void }) {
+/** 막대에서 알맞은 범위(초록)와 지금 값(흰 눈금). 값은 0~1 */
+function Meter({ name, value, from, to }: { name: string; value: number | null; from: number; to: number }) {
+  return (
+    <div className="iv-gauge">
+      <span>{name}</span>
+      <div>
+        <i style={{ left: `${from * 100}%`, width: `${(to - from) * 100}%` }} />
+        {value !== null && <b style={{ left: `${Math.max(0, Math.min(1, value)) * 100}%` }} />}
+      </div>
+    </div>
+  );
+}
+
+const ago = (at: number, now: number) => (now - at < 3000 ? "방금" : Math.round((now - at) / 1000) + "초 전");
+
+export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: boolean) => void; coach: CoachLog }) {
   const video = useRef<HTMLVideoElement>(null);
   const stream = useRef<MediaStream | null>(null);
   const [camera, setCamera] = useState(false);
@@ -79,6 +95,14 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
   }, [p.active]);
   useEffect(() => stopCamera, []);
 
+  const live = useCoach({ active: p.active, listening: p.listening, draft: p.draft, index: p.index, log: p.coach, video, camera });
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  // 막대: 말 빠르기는 분당 0~500음절, 크기는 0~0.4, 화면 위치는 가운데(0.5)에서 벗어난 정도
+  const RATE_MAX = 500;
   const asking = p.phase === "answer";
   const state = p.judging
     ? { text: "답변을 확인하는 중", hint: "15초 안에 끝나요" }
@@ -116,6 +140,7 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
             <span style={{ position: "relative", marginBottom: "35%" }}>{camError || "카메라를 켜면 내 모습이 보여요"}</span>
           </div>
         )}
+        {camera && <span className="iv-guide" aria-hidden="true" />}
         <span className="iv-tag" style={{ left: "1rem", bottom: "1rem" }}>나</span>
         {state && (
           <span className="iv-state" role="status">
@@ -130,6 +155,30 @@ export function VideoRoom(p: RoomProps & { captions: boolean; setCaptions: (on: 
           {p.speaking && <span className="iv-say">말하는 중</span>}
           <span className="iv-tag">AI 면접관</span>
         </div>
+
+        {asking && <aside className="iv-coach" aria-label="실시간 코칭">
+          <div className="iv-coach-head"><b>실시간 코칭</b><small>참고용</small></div>
+          <Meter name="말 빠르기" value={live.rate === null ? null : live.rate / RATE_MAX} from={RATE.slow / RATE_MAX} to={RATE.fast / RATE_MAX} />
+          <Meter name="목소리 크기" value={live.loud === null ? null : live.loud / 0.4} from={LOUD.quiet / 0.4} to={LOUD.loud / 0.4} />
+          <Meter name="화면 위치" value={live.place === null ? null : 0.5 + live.place / 2} from={0.4} to={0.6} />
+          {live.hints.length > 0 ? (
+            <ul>
+              {live.hints.map((h) => (
+                <li key={h.id} data-level={h.level}>
+                  {h.text}
+                  <small>{h.detail} · {ago(h.at, now)}</small>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>
+              {live.pose === "loading" ? "자세 분석을 준비하는 중이에요…"
+                : live.pose === "failed" ? "자세 분석을 불러오지 못했어요. 목소리만 봐요."
+                : camera ? "말하기 시작하면 목소리와 자세를 봐요."
+                : "마이크로 말하면 목소리를, 카메라를 켜면 자세도 봐요."}
+            </p>
+          )}
+        </aside>}
 
         {p.phase === "feedback" && p.result && (
           <div className="iv-judge">

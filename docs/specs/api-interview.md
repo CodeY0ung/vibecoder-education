@@ -15,7 +15,7 @@ level?: 1 | 2 | 3;                     // 1 기본(무엇을 어떻게), 2 심�
 ```
 
 - 새 분석 결과와 예시 프로젝트는 모든 질문에 `level`이 있습니다. 이전 결과에는 없을 수 있고, 화면은 없으면 2로 봅니다.
-- 면접 항목은 심화(2)와 압박(3) 질문에서 먼저 고릅니다. 화면은 3개를 물을 때 난이도를 섞어 고르고 쉬운 질문부터 묻습니다.
+- 면접 항목은 심화(2)와 압박(3) 질문에서 먼저 고릅니다. 면접관 모드는 [면접 질문] 목록 전체에서 난이도를 섞어 고르고 쉬운 질문부터 묻습니다. 같은 난이도 안에서는 섞고, 이 브라우저에서 최근에 나온 질문은 뒤로 미룹니다(localStorage `vibeon-asked:*`).
 
 ## 면접 형식: InterviewItem (FR-17, FR-18)
 
@@ -175,3 +175,26 @@ type ProjectArchive = {
 - 본문: 1분 소개, 영역과 기능의 설명, 선택·대안·한계, 질문 15개와 두 답변, 준비 상태. 한글 글꼴을 PDF에 포함합니다.
 - 첨부 파일 `project.json`: `ProjectArchive` 전체(UTF-8). 화면 복원은 이 첨부만 사용합니다.
 - 불러올 때: 20MB를 넘는 파일은 거절합니다. PDF는 믿을 수 없는 입력이므로 `project.json`의 형식과 지도 조건을 검사하고, 내용은 글자로만 화면에 보여 줍니다. 모르는 `version`은 안내하고 열지 않습니다.
+
+## POST /api/interview/points: 채점 기준이 없는 질문의 핵심 만들기
+
+면접관 모드는 [면접 질문] 목록 전체에서 질문을 고릅니다. 분석 결과의 `interview`에 채점 기준이 없는 질문은 처음 물을 때(또는 [면접 질문]에서 펼칠 때) 이 API로 꼭 짚을 핵심을 만듭니다. 화면은 질문마다 한 번만 부르고 이 브라우저(localStorage `vibeon-points:*`)에 저장합니다.
+
+```ts
+type PointsRequest = {
+  question: string;                    // 질문(q)
+  strong: string;                      // 납득되는 답변
+  weak?: string;                       // 얕은 답변
+  followUp?: string;
+  sources?: { path: string; startLine: number; source: string }[];  // 그 질문이 있는 기능의 코드
+};
+
+type PointsResponse = {
+  points: { label: string; why: string; follow: string; keywords: string[] }[];  // 2~3개, InterviewItem.points와 같은 모양
+};
+```
+
+- 로그인한 사람만 씁니다(401). 예시 프로젝트는 `lib/mock/interview.ts`에 18개 질문의 채점 기준을 미리 적어 두어 부르지 않습니다.
+- 핵심은 납득되는 답변에 있는 내용에서만 고릅니다. 개수가 2~3개가 아니거나 칸이 비었거나 너무 길면 한 번 더 묻고, 그래도 안 되면 502입니다.
+- 질문과 납득되는 답변이 비면 422, 보낸 글과 코드가 12,000자를 넘으면 413입니다. 받은 글과 코드는 저장하지 않습니다.
+- 실패하면 화면은 납득되는 답변의 문장을 핵심으로 써서 이어 갑니다(이유는 비고, 꼬리 질문은 질문의 `followUp`).
