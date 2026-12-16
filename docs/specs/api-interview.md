@@ -169,8 +169,18 @@ type ProjectArchive = {
   version: 1;
   analysis: Analysis;
   known: string[];                     // 준비됨으로 표시한 질문 id
+  saved?: {                            // 이 브라우저에만 있던 내 글과 AI 결과. 다시 열 때 API를 부르지 않게 함께 담는다
+    notes?: { role: string; story: string };          // 소개에 쓴 역할, 어려웠던 문제와 해결 과정
+    compare?: Record<string, Comparison[]>;           // 기능 id → [선택 이유] 다른 방법 비교
+    points?: Record<string, MadePoint[]>;             // 질문 id → POST /api/interview/points로 만든 채점 기준
+    notebook?: Note[];                                // 오답노트(내 답변 포함). 저장 창에서 골랐을 때만
+  };
 };
 ```
+
+- 저장 창에서 넣을 것을 고릅니다: 지도·질문·답변 예시(늘), 소개 글과 비교(`notes`·`compare`), 준비됨과 채점 기준(`known`·`points`), 오답노트(`notebook`, 기본은 뺌). 비공개 저장소는 코드가 들어간다고 알립니다.
+- 불러올 때 `saved`의 칸은 하나씩 형식을 확인하고, 이 브라우저에 이미 같은 칸이 있으면 덮지 않습니다. `known`은 있던 표시와 합칩니다.
+- 글꼴은 `frontend/public/fonts/VibeOnPdfSans-*.ttf`(Pretendard에서 만든 OFL 글꼴)를 저장할 때만 받아 PDF에 넣습니다.
 
 - 본문: 1분 소개, 영역과 기능의 설명, 선택·대안·한계, 질문 15개와 두 답변, 준비 상태. 한글 글꼴을 PDF에 포함합니다.
 - 첨부 파일 `project.json`: `ProjectArchive` 전체(UTF-8). 화면 복원은 이 첨부만 사용합니다.

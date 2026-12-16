@@ -13,6 +13,8 @@ const MAX_RECENT = 60;
 const MAX_CODE_CHARS = 9000; // 서버 한도(12,000자) 안에서 질문과 답변 자리를 남긴다
 
 const keyOf = (prefix: string) => prefix + project.id + project.name;
+/** 만든 채점 기준을 저장하는 키. PDF 내보내기·불러오기(summary/projectPdf.ts)도 이 키를 쓴다 */
+export const pointsKey = (map: MapNode) => POINTS_PREFIX + map.id + map.name;
 
 function read<T>(prefix: string, empty: T): T {
   try {

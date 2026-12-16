@@ -58,7 +58,9 @@ const EXAMPLE: Record<string, Omit<Comparison, "alternative">> = {
 type State = { status: "idle" | "loading" | "error"; message?: string } | { status: "ready"; items: Comparison[] };
 type Tip = { index: number; left: number; top: number; above: boolean };
 
-const keyOf = (node: MapNode) => `${STORE}${node.id}:${node.why!.choice}:${node.why!.alternative}`;
+/** 비교를 저장하는 키. PDF 내보내기·불러오기(projectPdf.ts)도 이 키를 쓴다 */
+export const compareKey = (node: MapNode) => `${STORE}${node.id}:${node.why!.choice}:${node.why!.alternative}`;
+const keyOf = compareKey;
 
 function saved(node: MapNode, alternatives: string[]): Comparison[] | null {
   if (isExample()) {
