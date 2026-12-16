@@ -10,7 +10,7 @@ import { allItems, pointsKey } from "../interview/rubric";
 import { notebookKey, type Note as NotebookNote } from "../interview/notebook";
 import { LEVEL_NAMES } from "../interview/levels";
 import { compareKey } from "./Alternatives";
-import { isSentence } from "./why";
+import { isSentence, methodName } from "./why";
 import { exampleIntro, introNotesKey } from "./Intro";
 
 export const ATTACHMENT = "project.json";
@@ -252,7 +252,8 @@ export async function exportPdf(p: {
       const why = node.why!;
       w.gap(4);
       w.text(node.name, { bold: true });
-      w.text(`${isSentence(why.choice) ? "고른 이유" : "고른 방법"}: ${why.choice}`, { indent: 12 });
+      if (methodName(why)) w.text(`고른 방법: ${methodName(why)}`, { indent: 12 });
+      if (isSentence(why.choice)) w.text(`고른 이유: ${why.choice}`, { indent: 12 });
       w.text(`다른 방법: ${why.alternative}`, { indent: 12 });
       w.text(`한계: ${why.limit}`, { indent: 12 });
       for (const c of saved.compare?.[node.id] ?? []) {

@@ -82,7 +82,7 @@ export function exampleIntro(project: MapNode, role?: Note, story?: Note): Intro
   if (project.why) {
     rest.push(line(
       isSentence(project.why.choice)
-        ? `전체 구조를 이렇게 만든 이유는 이렇습니다. ${chosenLine(project.why.choice)} ${otherLine(project.why.alternative)}`
+        ? `전체 구조를 이렇게 만든 이유는 이렇습니다. ${chosenLine(project.why)} ${otherLine(project.why.alternative)}`
         : `전체는 ${project.why.choice} 방식으로 만들었고, ${end(`대안으로는 ${project.why.alternative}도 있었습니다`)}`,
       "기술 이름만이 아니라 고른 이유와 대안을 보여 줘서 \"왜 그 기술을 썼나요\" 질문에 미리 답합니다.",
       ["프로젝트 전체 · 선택·대안"]
@@ -94,7 +94,7 @@ export function exampleIntro(project: MapNode, role?: Note, story?: Note): Intro
     if (f.why) {
       rest.push(line(
         isSentence(f.why.choice)
-          ? `${chosenLine(f.why.choice)} ${otherLine(f.why.alternative)}`
+          ? `${chosenLine(f.why)} ${otherLine(f.why.alternative)}`
           : `여기서는 ${f.why.choice} 방식을 골랐고, 대안으로는 ${end(`${f.why.alternative}도 있었습니다`)}`,
         "기술 선택의 이유와 대안을 함께 말해, 고민해서 골랐다는 것을 보여 줍니다.",
         [`${where} · 선택·대안`]
