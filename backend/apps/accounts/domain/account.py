@@ -29,6 +29,7 @@ class Profile:
     name: str
     token: str | None = field(default=None, repr=False)  # GitHub 저장소를 읽는 토큰(GitHub만). 응답과 로그에 넣지 않는다
     repo_access: bool = False  # 토큰에 비공개 저장소를 읽는 권한(GitHub repo)이 있는지
+    install_url: str | None = None  # GitHub App을 아직 어느 저장소에도 설치하지 않았으면 저장소를 고르는 화면
 
     @property
     def user_id(self) -> str:

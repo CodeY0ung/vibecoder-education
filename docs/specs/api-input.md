@@ -8,7 +8,7 @@
 
 | 메서드와 경로 | 내용 |
 | --- | --- |
-| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 콜백이 끝나면 그 제공사 계정으로 로그인됨(이전 세션은 닫음). 비공개 저장소는 GitHub 계정만 지원하고 Google·카카오 계정은 지원하지 않음. GitHub은 평소 `read:user`만 받고, `?repo=1`이면 비공개 저장소를 읽는 `repo` 권한도 받음 |
+| `GET /api/auth/{provider}/login` | 제공사 화면으로 이동. 콜백이 끝나면 그 제공사 계정으로 로그인됨(이전 세션은 닫음). 비공개 저장소는 GitHub 계정만 지원하고 Google·카카오 계정은 지원하지 않음. GitHub은 평소 `read:user`만 받고, `?repo=1`이면 비공개 저장소 권한도 받음: GitHub App이 설정돼 있으면 App(고른 저장소만 읽기 전용)으로, 없으면 `repo` 권한으로. App을 아직 설치하지 않았으면 콜백이 저장소를 고르는 GitHub 화면으로 보내고, 고른 뒤 같은 콜백으로 돌아옴 |
 | `GET /api/auth/{provider}/callback` | 처음이면 가입(FR-26), 세션 쿠키를 심고 `FRONTEND_BASE_URL`로 이동. 실패하면 `?loginError=1`을 붙임 |
 | `POST /api/auth/logout` | 204 |
 | `GET /api/me` | 200 `Me`, 로그인하지 않았으면 401 |
