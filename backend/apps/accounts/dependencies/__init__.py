@@ -12,7 +12,10 @@ def get_login_service() -> LoginService:
     settings = get_settings()
     base = f"{settings.backend_base_url.rstrip('/')}/api/auth"
     return LoginService(
-        GitHubOAuth(settings.github_client_id, settings.github_client_secret, f"{base}/github/callback"),
+        GitHubOAuth(
+            settings.github_client_id, settings.github_client_secret, f"{base}/github/callback",
+            app=(settings.github_app_slug, settings.github_app_client_id, settings.github_app_client_secret),
+        ),
         GoogleOAuth(settings.google_client_id, settings.google_client_secret, f"{base}/google/callback"),
         KakaoOAuth(settings.kakao_client_id, settings.kakao_client_secret, f"{base}/kakao/callback"),
     )

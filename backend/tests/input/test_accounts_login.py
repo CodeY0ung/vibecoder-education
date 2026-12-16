@@ -286,3 +286,26 @@ def test_public_job_stays_open_to_anyone_with_the_id(site):
         job_id = member.post("/api/analyses", json={"sourceUrl": "https://github.com/owner/repo"}).json()["id"]
         assert member.get(f"/api/analyses/{job_id}").status_code == 200
         assert anonymous.get(f"/api/analyses/{job_id}").status_code == 200
+
+
+def test_github_app_reads_only_installed_repositories():
+    installs = {"total_count": 0}
+
+    def handler(request):
+        if request.url.host == "github.com":
+            # OAuth App의 키로는 App이 준 code를 바꿀 수 없다
+            ok = b"client_id=app-id" in request.content
+            return httpx.Response(200, json={"access_token": TOKEN} if ok else {"error": "bad_verification_code"})
+        if request.url.path == "/user/installations":
+            return httpx.Response(200, json=installs)
+        return httpx.Response(200, json={"id": 7, "login": "young"})
+
+    oauth = GitHubOAuth("id", "secret", "cb", httpx.MockTransport(handler), app=("vibeon-read", "app-id", "app-secret"))
+    query = parse_qs(urlparse(oauth.authorize_url("s1", repo=True)).query)
+    assert query["client_id"] == ["app-id"] and query["state"] == ["s1"]
+    # 아직 설치하지 않았으면 저장소를 고르는 화면으로 보낸다
+    first = asyncio.run(oauth.profile("c1"))
+    assert first.repo_access is False and first.install_url == "https://github.com/apps/vibeon-read/installations/new"
+    installs["total_count"] = 1
+    second = asyncio.run(oauth.profile("c2"))
+    assert second.repo_access is True and second.install_url is None

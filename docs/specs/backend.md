@@ -19,8 +19,9 @@
   - 된 것(12/08): GitHub 로그인, 세션 쿠키, `GET`·`DELETE /api/me`, 로그아웃, `state` 검사. 콜백 주소는 `BACKEND_BASE_URL`로 만듭니다. GitHub 토큰은 그 사용자의 살아 있는 세션이 하나도 없으면(로그아웃, 세션 만료) 지웁니다(2026-12-15 결정).
   - 된 것(12/16): `core/auth.py`가 `core/store`로 회원·세션·토큰을 저장합니다. 세션 번호는 해시로, 토큰은 `TOKEN_ENCRYPTION_KEY`로 암호화해 둡니다. 실제 GitHub 로그인 → 서버 재시작 후에도 로그인 유지 → 로그아웃하면 세션과 토큰 삭제(회원은 탈퇴까지 유지)를 확인. 테스트는 메모리 DB(`tests/conftest.py`). 남은 것: 배포 서버에 `TOKEN_ENCRYPTION_KEY`와 `backend/data` 볼륨(`infra/db/README.md`).
   - 완료: 처음 로그인하면 가입되고, `get_current_user`가 AI 코드에서 동작합니다.
-- [ ] **B3. 비공개 저장소 권한** [기능 1, 로그인·계정] (FR-22, NFR-06): GitHub 저장소 읽기 권한을 받습니다. 사용자가 고른 저장소만 읽기 전용으로 허용할 수 있는 GitHub App을 우선 검토합니다.
-  - 된 것(12/08): OAuth App의 `repo` 권한으로 받습니다. 이 권한은 읽기만 따로 받을 수 없어 쓰기까지 포함합니다. 토큰은 응답과 로그에 넣지 않습니다. 토큰 암호화 보관은 12/16에 반영(B2). 남은 것: GitHub App으로 바꿔 읽기 전용·저장소 선택으로 좁히기.
+- [x] **B3. 비공개 저장소 권한** [기능 1, 로그인·계정] (FR-22, NFR-06): GitHub 저장소 읽기 권한을 받습니다. 사용자가 고른 저장소만 읽기 전용으로 허용할 수 있는 GitHub App을 우선 검토합니다.
+  - 된 것(12/08): OAuth App의 `repo` 권한으로 받습니다. 이 권한은 읽기만 따로 받을 수 없어 쓰기까지 포함합니다. 토큰은 응답과 로그에 넣지 않습니다. 토큰 암호화 보관은 12/16에 반영(B2).
+  - 된 것(12/16): `GITHUB_APP_SLUG`·`GITHUB_APP_CLIENT_ID`·`GITHUB_APP_CLIENT_SECRET`이 있으면 비공개 저장소 연결(`?repo=1`)은 GitHub App(저장소 내용 읽기 전용)으로 로그인하고, App을 설치하지 않은 사람은 저장소를 고르는 GitHub 화면으로 보냅니다. 고른 저장소만 읽고, 고르지 않은 비공개 저장소는 404인 것을 실제 GitHub로 확인. 값이 없으면 전처럼 OAuth App의 `repo` 권한을 씁니다. App 설정: 콜백은 GitHub 로그인과 같은 주소, "Request user authorization (OAuth) during installation" 켬, 토큰 만료 끔, 웹훅 끔. 남은 것: 배포용 App(콜백=서버 주소, Any account).
   - 토큰은 암호화해 보관하고 응답과 로그에 남기지 않습니다. 다른 사용자의 권한으로는 접근할 수 없습니다.
 - [x] **B4. Google·카카오 로그인** [로그인·계정] (FR-25)
   - 된 것(12/15): Google(`openid profile`), 카카오(`profile_nickname`)로 로그인과 가입. 이름과 id만 받고 두 곳의 토큰은 보관하지 않습니다(GitHub 토큰 자리에 들어가지 않게). 로컬 앱으로 실제 로그인 확인. 남은 것: 배포용 앱(콜백=서버 주소), Google 동의 화면 게시. Google·카카오는 GitHub이 없는 사용자를 위한 로그인이라 비공개 저장소는 지원하지 않습니다(2026-12-15 결정, 화면의 "비공개 저장소 연결"은 GitHub 계정에만 보임).
