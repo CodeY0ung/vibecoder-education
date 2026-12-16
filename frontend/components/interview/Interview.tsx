@@ -10,6 +10,7 @@ import type { EvaluateRequest, EvaluateResponse, InterviewItem, Source } from "@
 import { createRecognition, narrate } from "@/lib/speech";
 import type { Result } from "./Judged";
 import { ModePicker, type Mode } from "./ModePicker";
+import { Preparing } from "./Preparing";
 import { VideoRoom } from "./VideoRoom";
 import { ChatRoom, levelText, type Entry } from "./ChatRoom";
 import { Report } from "./Report";
@@ -68,6 +69,8 @@ export function Interview({
   // 시작할 때 만든 채점 기준
   const [filled, setFilled] = useState<Record<string, Point[]>>({});
   const [preparing, setPreparing] = useState(false);
+  const [prep, setPrep] = useState({ done: 0, total: 0 });
+  const run = useRef(0); // 취소하거나 다시 시작하면 늘려서 지난 준비가 면접을 시작하지 않게 한다
   const asked = useMemo(
     () => chosen.map((x) => (x.points.length || !filled[x.q.id] ? x : { ...x, points: filled[x.q.id] })),
     [chosen, filled],
@@ -330,9 +333,16 @@ export function Interview({
     if (preparing) return;
     const need = asked.filter((x) => !x.points.length);
     if (need.length) {
+      const mine = ++run.current;
+      setPrep({ done: 0, total: need.length });
       setPreparing(true);
-      const made = await Promise.all(need.map((x) => makePoints(x)));
+      const made = await Promise.all(need.map((x) => makePoints(x).then((m) => {
+        if (run.current === mine) setPrep((p) => ({ ...p, done: p.done + 1 }));
+        return m;
+      })));
+      // 만든 기준은 취소해도 다음 면접에 쓰도록 남긴다
       setFilled((all) => ({ ...all, ...Object.fromEntries(need.map((x, i) => [x.q.id, made[i].points])) }));
+      if (run.current !== mine) return;
       setPreparing(false);
     }
     rememberAsked(asked.map((x) => x.q.id));
@@ -462,7 +472,9 @@ export function Interview({
     setNoted((ids) => (on ? [...ids.filter((x) => x !== id), id] : ids.filter((x) => x !== id)));
   }
   let body: React.ReactNode;
-  if (phase === "intro")
+  if (phase === "intro" && preparing)
+    body = <Preparing done={prep.done} total={prep.total} picked={asked.length} cancel={() => { run.current += 1; setPreparing(false); }} />;
+  else if (phase === "intro")
     body = <ModePicker mode={mode} setMode={choose} counts={counts} count={count} setCount={setCount} listenable={listenable} real={!!real} locked={!!real && signed === false} begin={begin} preparing={preparing}
       only={only ? asked.length : 0} everything={everything} />;
   else if (phase === "report")

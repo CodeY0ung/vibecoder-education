@@ -47,6 +47,24 @@ export const CSS = `
 .iv-wave[data-on="true"] i { animation: iv-bar 1s ease-in-out infinite; }
 .iv-wave-sm { height: 1rem; gap: 2px; }
 .iv-wave-sm i { width: 3px; height: 4px; }
+.iv-prep { max-width: 40rem; margin: 3rem auto; padding: 2.4rem 2rem; background: var(--paper); border: 1px solid var(--line); border-radius: 18px; text-align: center; display: grid; gap: .9rem; justify-items: center; }
+.iv-prep h2 { font-size: 1.3rem; }
+.iv-prep-sub { color: var(--muted); font-size: .92rem; }
+.iv-prep-ava { width: 4rem; height: 4rem; border-radius: 50%; background: var(--ink); display: flex; align-items: center; justify-content: center; }
+.iv-prep-ava .iv-wave { height: 1.8rem; gap: 3px; }
+.iv-prep-ava .iv-wave i { width: 4px; }
+.iv-prep-steps { list-style: none; padding: 0; margin: .4rem 0 0; text-align: left; line-height: 2.1; font-size: .95rem; }
+.iv-prep-steps li::before { display: inline-block; width: 1.3rem; }
+.iv-prep-steps li[data-state="done"]::before { content: "✓"; color: #059669; font-weight: 700; }
+.iv-prep-steps li[data-state="now"]::before { content: ""; width: .7rem; height: .7rem; margin-right: .6rem; border: 2px solid var(--mark); border-top-color: transparent; border-radius: 50%; animation: iv-spin .8s linear infinite; vertical-align: -1px; }
+.iv-prep-steps small { color: var(--muted); }
+.iv-prep-bar { width: min(100%, 26rem); height: 6px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.iv-prep-bar i { display: block; height: 100%; background: var(--mark); transition: width .4s; }
+.iv-prep-tip { width: 100%; text-align: left; border-left: 3px solid var(--mark); background: var(--mark-soft); border-radius: 0 10px 10px 0; padding: .7rem 1rem; }
+.iv-prep-tip small { font-weight: 700; font-size: .78rem; color: var(--muted); }
+.iv-prep-tip p { margin: .25rem 0 0; animation: iv-fade .4s; }
+@keyframes iv-spin { to { transform: rotate(360deg); } }
+@keyframes iv-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes iv-bar { 0%, 100% { height: 18%; } 50% { height: var(--h, 80%); } }
 .iv-cap { position: absolute; left: 50%; transform: translateX(-50%); bottom: 1.4rem; width: min(86%, 52rem); background: rgb(0 0 0 / .7); border-radius: 12px; padding: .8rem 1.2rem; text-align: center; font-size: clamp(1rem, 1.8vw, 1.25rem); line-height: 1.5; color: #fff; }
 .iv-cap small { display: block; font-size: .75rem; color: var(--mark); font-weight: 700; margin-bottom: .2rem; }
