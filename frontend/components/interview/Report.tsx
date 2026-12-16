@@ -3,7 +3,7 @@
 import type { Item } from "@/lib/mock/interview";
 import type { Result } from "./Judged";
 import { LEVEL_NAMES } from "./levels";
-import { LOUD, RATE, type Level, type Summary } from "./coach";
+import { FLAT_SEMITONES, LOUD, RATE, type Level, type Summary } from "./coach";
 
 const TONE = { good: "var(--good)", warn: "#b58a00", bad: "var(--bad)" } as const;
 
@@ -14,8 +14,8 @@ function Coaching({ c }: { c: Summary }) {
       judge: c.rate === null ? null : c.rate > RATE.fast ? ["bad", "조금 빨라요"] : c.rate < RATE.slow ? ["warn", "조금 느려요"] : ["good", "좋아요"] },
     { name: "목소리 크기", value: c.loud === null ? "—" : c.loud < LOUD.quiet ? "작음" : c.loud > LOUD.loud ? "큼" : "알맞음",
       judge: c.loud === null ? null : c.loud < LOUD.quiet ? ["warn", "조금 크게"] : c.loud > LOUD.loud ? ["warn", "조금 작게"] : ["good", "좋아요"] },
-    { name: "억양 변화", value: c.spread === null ? "—" : c.spread < 1.5 ? "작음" : "알맞음",
-      judge: c.spread === null ? null : c.spread < 1.5 ? ["warn", "단조로워요"] : ["good", "좋아요"] },
+    { name: "억양 변화", value: c.spread === null ? "—" : c.spread < FLAT_SEMITONES ? "작음" : "알맞음",
+      judge: c.spread === null ? null : c.spread < FLAT_SEMITONES ? ["warn", "단조로워요"] : ["good", "좋아요"] },
     { name: "화면 정면 유지", value: c.front === null ? "카메라 꺼짐" : `${Math.round(c.front * 100)}%`,
       judge: c.front === null ? null : c.front >= 0.7 ? ["good", "좋아요"] : ["warn", "가운데·정면으로"] },
   ] as const;
@@ -34,6 +34,11 @@ function Coaching({ c }: { c: Summary }) {
           </div>
         ))}
       </div>
+      {c.rates.length > 1 && (
+        <p style={{ color: "var(--muted)", fontSize: ".82rem", margin: ".6rem 0 0" }}>
+          질문별 말 빠르기(분당 음절): {c.rates.map(([n, v]) => `${n}번 ${v}`).join(" · ")} · 알맞은 범위 {RATE.slow}~{RATE.fast}
+        </p>
+      )}
       {c.notes.length > 0 && (
         <ul style={{ listStyle: "none", margin: ".9rem 0 0", padding: 0 }}>
           {c.notes.map((n) => (
