@@ -140,3 +140,10 @@ def test_judge_prompt_reads_spoken_answers():
 
     assert "추임새" in SYSTEM and "말버릇" in SYSTEM
     assert "하려고 했는데" in SYSTEM and "일반론" in SYSTEM
+
+
+def test_judge_prompt_counts_a_short_concrete_sentence_as_used():
+    """맥 실측(12-16): 놓친 15건 중 14건이 짧게 맞게 설명한 답을 mentioned로 낮춘 것."""
+    from apps.interview.app.evaluate_service import SYSTEM
+
+    assert "한 문장이라도" in SYSTEM and "짧아도" in SYSTEM
