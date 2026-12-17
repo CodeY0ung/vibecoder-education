@@ -3,7 +3,7 @@
 import { useState } from "react";
 import type { MapNode } from "@/lib/types";
 import { Alternatives } from "./Alternatives";
-import { chosenLine, end, firstSentence, isSentence, otherLine } from "./why";
+import { chosenLine, end, firstSentence, isSentence, methodName, otherLine } from "./why";
 
 type Found = { node: MapNode; path: string[] };
 
@@ -14,7 +14,7 @@ export function spoken(node: MapNode): string {
   const why = node.why!;
   const named = !isSentence(why.choice);
   return [
-    `${node.name}에서는 ${chosenLine(why.choice)}`,
+    `${node.name}에서는 ${chosenLine(why)}`,
     // 짧은 이름일 때만 소개의 첫 문장으로 이유를 채운다
     named && node.pitch?.trim() ? end(firstSentence(node.pitch)) : "",
     otherLine(why.alternative),
@@ -71,14 +71,14 @@ export function Decisions({ decisions, go, ask }: { decisions: Found[]; go: (pat
         const why = node.why!;
         const answers = [
           isSentence(why.choice)
-            ? <>{end(why.choice)}</>
+            ? <>{methodName(why) && <><b>{methodName(why)}</b> 방식을 썼습니다. </>}{end(why.choice)}</>
             : <><b>{why.choice}</b> 방식을 썼습니다.{node.pitch?.trim() ? ` ${end(firstSentence(node.pitch))}` : ""}</>,
           <Alternatives key="alt" node={node} />,
           why.limit,
         ];
         return (
           <article key={node.id} className="decision" style={{ background: "var(--paper)", borderRadius: 12, padding: "1.1rem 1.3rem", marginBottom: "1rem" }}>
-            <h3>{isSentence(why.choice) ? node.name : `${node.name} · ${why.choice}`}</h3>
+            <h3>{methodName(why) ? `${node.name} · ${methodName(why)}` : node.name}</h3>
             <p style={{ ...muted, margin: ".2rem 0 .8rem" }}>이 기능이 하는 일: {node.summary}</p>
             <dl style={{ display: "grid", gridTemplateColumns: "minmax(8rem, 10rem) 1fr", gap: ".6rem 1rem", marginTop: 0 }}>
               {ASKS.map((a, i) => (

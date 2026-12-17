@@ -294,7 +294,8 @@ class MapBuilder:
         parts = {
             "definition": talk["definition"], "caution": talk["caution"],
             **{f"flow-{n}": text for n, text in enumerate(talk["flow"])},
-            **{f"why-{key}": text for key, text in talk["why"].items()},
+            # 방법 이름(name)은 짧은 이름표라 근거 판정과 고쳐 쓰기에서 뺀다
+            **{f"why-{key}": text for key, text in talk["why"].items() if key != "name"},
         }
         failed = await self._unsupported(parts, described)
         if not failed:

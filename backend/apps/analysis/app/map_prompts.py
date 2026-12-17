@@ -22,7 +22,7 @@ def _array(item: dict[str, Any]) -> dict[str, Any]:
 _TEXT = {"type": "string"}
 _NUMBER = {"type": "integer"}
 _FLAG = {"type": "boolean"}
-_WHY = _object(choice=_TEXT, alternative=_TEXT, limit=_TEXT)
+_WHY = _object(name=_TEXT, choice=_TEXT, alternative=_TEXT, limit=_TEXT)
 
 PLAN_SYSTEM = (
     f"너는 저장소에서 사용자가 설명해야 할 기능과, 각 기능에서 데이터가 처음 들어오는 코드를 찾는다. {_READER} {_RULES}\n"
@@ -79,6 +79,7 @@ _SPOKEN = (
     "- 꼭 필요한 용어는 처음에 괄호로 풀어 쓴다 (예: 해시(되돌릴 수 없게 바꾼 값)).\n"
     "- definition: 이것이 무엇을 하는지 한 문장.\n"
     "- flow: 순서대로 3~5문장. 한 문장에 한 가지 일. 전부 합쳐 소리 내어 40초 안에 말할 길이.\n"
+    "- why.name: 고른 방법의 짧은 이름 (20자 이하, 예: 'Serializable 트랜잭션', '정규식 + 체크섬 검증'). 문장으로 쓰지 않는다.\n"
     "- why.choice: 이렇게 만들면 무엇이 좋은지 1~2문장. 원리를 정확하게 말한다. "
     "'제가 이래서 골랐다'처럼 만든 사람의 의도를 지어내지 않는다.\n"
     "- why.alternative: 다른 방법 한 문장. why.limit: 이 방식의 약점 1~2문장.\n"

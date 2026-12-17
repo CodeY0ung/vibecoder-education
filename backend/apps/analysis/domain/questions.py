@@ -1,5 +1,6 @@
 """면접 질문과 면접 항목의 형식과 규칙. 4번 면접 담당 파일이다. 기준은 docs/specs/api.md."""
 import re
+import zlib
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
@@ -11,6 +12,7 @@ MAX_KEYWORDS = 5
 # 질문 난이도: 1 기본(무엇을 어떻게), 2 심화(왜 이렇게, 다른 방법), 3 압박(실패, 동시성, 규모, 보안, 한계)
 LEVELS = (1, 2, 3)
 DEFAULT_LEVEL = 2
+LEVEL_NAMES = {1: "기본", 2: "심화", 3: "압박"}
 
 
 @dataclass(frozen=True)
@@ -50,6 +52,26 @@ def question_share(features: int) -> int:
 def level(value: object) -> int:
     """모델이 적은 난이도. 모양이 다르면 심화로 둔다."""
     return value if isinstance(value, int) and value in LEVELS else DEFAULT_LEVEL
+
+
+def wanted_levels(node: str, picks: int) -> tuple[int, ...]:
+    """면접 항목으로 쓸 질문의 난이도. 기능마다 시작하는 난이도를 달리 해 전체 6개에 기본·심화·압박이 고루 섞이게 한다."""
+    start = zlib.crc32(node.encode()) % len(LEVELS)
+    return tuple(LEVELS[(start + i) % len(LEVELS)] for i in range(picks))
+
+
+def mix_levels(
+    ready: list[tuple["Question", "InterviewItem"]], wanted: tuple[int, ...]
+) -> list[tuple["Question", "InterviewItem"]]:
+    """(질문, 항목) 목록을 wanted 순서의 난이도대로 고르고, 모자라면 남은 것으로 채운다."""
+    left = list(ready)
+    out: list[tuple[Question, InterviewItem]] = []
+    for level in wanted:
+        found = next((pair for pair in left if pair[0].level == level), None)
+        if found is not None:
+            left.remove(found)
+            out.append(found)
+    return out + left
 
 
 def keywords(words: Iterable[str]) -> tuple[str, ...]:

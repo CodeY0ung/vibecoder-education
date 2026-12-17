@@ -14,6 +14,7 @@ class PositionSchema(_Part):
 
 
 class WhySchema(_Part):
+    name: str = ""
     choice: str
     alternative: str
     limit: str

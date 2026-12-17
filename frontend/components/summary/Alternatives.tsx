@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { isExample } from "@/lib/mock/data";
-import { isSentence } from "./why";
+import { isSentence, methodName } from "./why";
 import type { CompareRequest, CompareResponse, Comparison, MapNode } from "@/lib/types";
 import { useSignedIn } from "../interview/signedIn";
 
@@ -184,7 +184,7 @@ export function Alternatives({ node }: { node: MapNode }) {
         >
           {item ? (
             <>
-              <b style={label}>{isSentence(why.choice) ? "왜 내가 고른 방법이 나은가" : `왜 내가 고른 방법(${why.choice})이 나은가`}</b>
+              <b style={label}>{methodName(why) ? `왜 내가 고른 방법(${methodName(why)})이 나은가` : "왜 내가 고른 방법이 나은가"}</b>
               {item.whyMine}
               <b style={{ ...label, marginTop: ".45rem" }}>이 방법이 더 나을 때</b>
               {item.whenBetter}

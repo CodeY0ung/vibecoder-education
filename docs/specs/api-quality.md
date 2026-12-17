@@ -16,7 +16,7 @@ type MapNode = {
   tech: string;
   summary: string;
   pitch: string;                       // 면접에서 그대로 말할 수 있는 설명
-  why?: { choice: string; alternative: string; limit: string };
+  why?: { name?: string; choice: string; alternative: string; limit: string };  // name: 고른 방법의 짧은 이름(20자 이하, 예: "Serializable 트랜잭션"). 2026-12-16 추가라 옛 결과에는 없음. choice: 좋은 점 1~2문장
   pos: { x: number; y: number };       // 부모 지도 위의 위치 0~100
   children?: MapNode[];
   edges?: { from: string; to: string; label: string;

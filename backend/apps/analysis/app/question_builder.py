@@ -47,13 +47,14 @@ class QuestionBuilder:
                 raise ValueError(f"서로 다른 질문이 {count}개보다 적음")
             if len(ready) < picks:
                 raise ValueError(f"points가 2~3개인 질문이 {picks}개보다 적음")
-            # 면접관 모드는 심화와 압박 질문을 먼저 쓴다. 없으면 기본 질문도 쓴다
-            ready.sort(key=lambda pair: pair[0].level == 1)
-            return tuple(questions), tuple(item for _, item in ready[:picks])
+            # 면접 항목은 기본·심화·압박이 번갈아 나오게 고른다. 원하는 난이도가 없으면 다른 난이도로 채운다
+            return tuple(questions), tuple(item for _, item in rules.mix_levels(ready, wanted)[:picks])
 
+        wanted = rules.wanted_levels(node, picks)
         listed = "\n".join(f"- {q}" for q in made) or "(없음)"
+        levels = ", ".join(rules.LEVEL_NAMES[level] for level in wanted)
         prompt = (
-            f"질문 수: {count}\npoints를 채울 질문: 처음 {picks}개\n\n{about}\n\n## 이미 만든 질문\n{listed}"
+            f"질문 수: {count}\npoints를 채울 질문: 처음 {picks}개 (난이도: {levels or '없음'})\n\n{about}\n\n## 이미 만든 질문\n{listed}"
         )
         return await self._ask(
             "questions", prompts.QUESTION_SYSTEM, prompt, prompts.QUESTION_SCHEMA, "medium", parse, again="medium"

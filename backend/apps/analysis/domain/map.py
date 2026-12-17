@@ -42,6 +42,7 @@ class Why:
     choice: str
     alternative: str
     limit: str
+    name: str = ""  # 고른 방법의 짧은 이름. 이 칸이 생기기 전 결과에는 없다
 
 
 @dataclass(frozen=True)
