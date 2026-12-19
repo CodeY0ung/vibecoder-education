@@ -214,7 +214,7 @@ export function Assistant({
         {answer && step && (
           <>
             <h3>{guess ? "추정: " : ""}{answer.title}</h3>
-            {guess && <p className="a-message">코드에서 확인하지 못해 일반적인 지식으로 추정한 답이에요.</p>}
+            {guess && <p className="a-message">코드에서 확인한 단계에는 근거 줄이 붙고, 나머지는 일반적인 지식으로 추정한 내용이에요.</p>}
             {step.visual && <VisualView v={step.visual} />}
             <p className="say" aria-live={muted ? "polite" : "off"}>{step.say}</p>
             {step.evidence?.map((e) => (
@@ -222,6 +222,7 @@ export function Assistant({
                 근거: {e.path} {e.startLine === e.endLine ? e.startLine + "행" : e.startLine + "~" + e.endLine + "행"}
               </small>
             ))}
+            {guess && !step.evidence?.length && <small>추정: 이 단계는 코드에서 확인하지 못한 내용이에요.</small>}
             <div className="controls">
               <button disabled={index === 0} onClick={() => jump(index - 1)}>이전</button>
               <button

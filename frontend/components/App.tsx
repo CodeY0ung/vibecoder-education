@@ -49,12 +49,16 @@ const FLOW_LEVELS = ["전체 구조", "기능 흐름"];
 const MAX_SOURCES = 20;
 const MAX_SOURCE_CHARS = 40000;
 
-/** 서버에 함께 보낼 코드. 한도 안에서 앞에서부터 담는다. */
+/** 서버에 함께 보낼 코드. 한도 안에서 앞에서부터 담는다. 여러 단계가 같은 코드를 가리키면 한 번만 담는다. */
 function sourcesOf(nodes: MapNode[]): Source[] {
   const out: Source[] = [];
+  const seen = new Set<string>();
   let size = 0;
   for (const { code } of nodes) {
     if (!code || out.length === MAX_SOURCES || size + code.source.length > MAX_SOURCE_CHARS) continue;
+    const key = `${code.path}:${code.startLine}:${code.source}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     size += code.source.length;
     out.push({ path: code.path, startLine: code.startLine, source: code.source });
   }
